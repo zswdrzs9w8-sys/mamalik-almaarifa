@@ -1,7 +1,9 @@
+import {NEW_QUESTIONS} from './questions-new.mjs';
+
 // بنك النسخة الأولى: 96 سؤالًا فريدًا. لكل سؤال معرّف ثابت لمنع تكراره بين المباريات.
 const Q=(id,category,difficulty,text,answer,source)=>({id,category,difficulty,text,answer,source});
 const quran='https://quran.com/',nasa='https://science.nasa.gov/solar-system/',un='https://unstats.un.org/unsd/methodology/m49/',sa='https://www.britannica.com/';
-export const QUESTIONS=[
+const ORIGINAL_QUESTIONS=[
 // إسلاميات
 Q('is01','إسلاميات','easy','كم عدد أركان الإسلام؟','خمسة أركان',quran),Q('is02','إسلاميات','easy','ما أول سورة في المصحف؟','سورة الفاتحة',quran),Q('is03','إسلاميات','easy','ما الشهر الذي يصوم فيه المسلمون؟','رمضان',quran),Q('is04','إسلاميات','easy','إلى أي جهة يتجه المسلم في صلاته؟','الكعبة المشرفة',quran),
 Q('is05','إسلاميات','medium','ما السورة التي لا تبدأ بالبسملة؟','سورة التوبة',quran),Q('is06','إسلاميات','medium','كم عدد الأشهر الحرم؟','أربعة أشهر',quran),Q('is07','إسلاميات','medium','ما أول مسجد بُني في الإسلام بعد الهجرة؟','مسجد قباء',sa),Q('is08','إسلاميات','medium','ما الصلاة التي لا ركوع فيها ولا سجود؟','صلاة الجنازة',sa),
@@ -36,5 +38,16 @@ Q('cu05','معلومات عامة','medium','ما العملة الرسمية ل
 Q('cu09','معلومات عامة','hard','ما أقدم ملحمة أدبية معروفة من بلاد الرافدين؟','ملحمة جلجامش',sa),Q('cu10','معلومات عامة','hard','من مؤلف رواية الجريمة والعقاب؟','فيودور دوستويفسكي',sa),Q('cu11','معلومات عامة','hard','ما المدرسة الفنية المرتبطة بالرسام كلود مونيه؟','الانطباعية',sa),Q('cu12','معلومات عامة','hard','ما العلم الذي يدرس العملات والنقود القديمة؟','علم المسكوكات',sa)
 ];
 
+const originalAliases={
+ is04:['الكعبة','بيت الله الحرام'],
+ se01:['مكة'],se02:['المدينة','يثرب'],se04:['خديجة'],
+ hi01:['الملك عبدالعزيز','عبدالعزيز آل سعود','عبدالعزيز'],
+ hi04:['أرمسترونغ','نيل أرمسترونج'],
+ sc04:['أوكسجين','الأوكسجين'],
+ pe01:['أبو بكر','أبو بكر الصديق','أبي بكر'],
+ pe09:['أبو عبيدة بن الجراح','أبو عبيدة'],
+};
+export const QUESTIONS=[...ORIGINAL_QUESTIONS.map(question=>originalAliases[question.id]?
+ {...question,aliases:originalAliases[question.id]}:question),...NEW_QUESTIONS];
 export const CATEGORIES=[...new Set(QUESTIONS.map(q=>q.category))];
 export function choicesFor(question){const wrong=QUESTIONS.filter(q=>q.category===question.category&&q.answer!==question.answer).map(q=>q.answer);for(let i=wrong.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[wrong[i],wrong[j]]=[wrong[j],wrong[i]]}return [question.answer,...wrong.slice(0,3)].sort(()=>Math.random()-.5)}
