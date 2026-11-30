@@ -1,48 +1,402 @@
-const A=document.querySelector('#app'),qs=s=>document.querySelector(s);
-let slide=0,room,token,state,uiTimer,questionTimer,shownResult=0;
+import {board,esc,kingdomHeader,landCount,landLabel} from './ui.js';
+import {bindSound,playSound} from './sound.js';
+
+const A=document.querySelector('#app');
+const qs=selector=>A.querySelector(selector);
+const motion=matchMedia('(prefers-reduced-motion: reduce)');
+const colors=[['#187fa0','أزرق'],['#b83c4b','أحمر'],['#258b58','أخضر'],['#d79b25','ذهبي'],['#7145a5','بنفسجي'],['#d4662f','برتقالي']];
+const emblems=['♜','♞','♛','⚔','🛡','◆','✦','☀'];
+const helpNames={hint:'غششني',twoAnswers:'إجابتين',consult:'المشاورة',double:'دبلها'};
+const storageKey='mamalik-used-v3';
+let slide=0,room,token,state,delay,interval,shownResult=0,busy=false,offset=0,shownPhase='';
+let noticeTimer;
+const now=()=>Date.now()+offset;
 const slides=[
- ['الهدف','من دولتين إلى أربع دول تتنافس على 25 أرضًا. أول دولة تصل إلى 10 أراضٍ تفوز، أو تفوز صاحبة أكبر مساحة عند امتلاء الخريطة.'],
- ['قرعة البداية','قبل أول جولة يجري النظام قرعة مشوقة بين الدول لتحديد الدولة التي تبدأ اللعب.'],
- ['التوسع أولًا','تبدأ كل دولة بأرض واحدة في طرف مختلف من الخريطة. في كل دور تختار الدولة الأرض التي تريد التوسع إليها أولًا، ويظهر شعارها وحدود أراضيها بوضوح.'],
- ['اختيار اللاعب','بعد اختيار الأرض يجري النظام سحبًا عشوائيًا للاعب الذي سيجيب. لا يتكرر اللاعب حتى يمر جميع لاعبي دولته، ثم يبدأ عداد السؤال.'],
- ['المزايا السرية','لا تبدأ أي دولة بمساعدات. بعض الأراضي المحايدة تخفي غششني أو إجابتين أو مشاورة أو دبلها، ولا تُكشف إلا عند اختيار الأرض.'],
- ['دبلها','إذا امتلكتم دبلها فستظهر فوق الخريطة. فعّلوها قبل اختيار الأرض لتحصلوا على أرضين محايدتين متجاورتين عند الإجابة الصحيحة.'],
- ['مهاجمة الخصم','يمكن مهاجمة أرض خصم ملاصقة. تبدأ مواجهة أسرع إجابة؛ يعرض الحكم الإجابة ثم يحدد أي دولة أجابت أولًا.'],
- ['نتيجة الهجوم','إذا سبق المهاجم يأخذ الأرض، وإذا سبق المدافع تبقى أرضه، وإذا لم يجب أحد فلا تتغير الخريطة.'],
- ['المهمة الجانبية','بعد مرور الدور على جميع الدول تُحسب جولة كاملة. ويمكن تشغيل لعبة التلميحات كل جولتين أو ثلاث: التلميح الأول يمنح 3 أراضٍ، والثاني أرضين، والثالث أرضًا واحدة.'],
- ['الفوز وأفضل لاعب','عند وصول دولة إلى 10 أراضٍ، أو عند اكتمال الخريطة، تظهر شاشة الفوز وأفضل لاعب بحسب الإجابات الصحيحة ثم متوسط سرعة الإجابة.']
+ ['هدف المباراة','تتنافس مملكتان إلى أربع ممالك على خريطة من 25 أرضًا. تبدأ كل مملكة بأرض واحدة.'],
+ ['قرعة البداية','تحدد القرعة المملكة التي تبدأ. تُحسب جولة كاملة بعد أن يمر الدور على الممالك كلها.'],
+ ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها وشعارها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
+ ['الأرض ثم اللاعب','اختر الأرض، ثم انتظر توقف سحب اللاعب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ، وللاعب 30 ثانية للإجابة. الحكم يكتب الإجابة من جهاز العرض.'],
+ ['مزايا الأراضي','عند اختيار أرض تخفي ميزة، تظهر الميزة المكتشفة. يبدأ الجميع بمخزون فارغ. يمكن للاعب التشاور فقط إذا فعّل مساعدة المشاورة، أو عند انتقال السؤال إلى مملكته في مباراة المملكتين.'],
+ ['دبلها','إذا كان لدى المملكة «دبلها» من دور سابق، تظهر الفرصة بعد سحب اللاعب لأرض محايدة. اختاروا أرضًا محايدة ثانية ملاصقة للأولى. الإجابة الصحيحة تمنحكم الأرضين.'],
+ ['مهاجمة الخصم','لا تستولي بالسؤال العادي على أرض الخصم. اختر أرضًا ملاصقة لتبدأ مواجهة أسرع إجابة. يعرض الحكم الإجابة ويحدد من أجاب أولًا بصورة صحيحة.'],
+ ['نتيجة الهجوم','إذا سبق المهاجم انتقلت الأرض إليه. إذا سبق المدافع أو لم يجب أحد، تبقى الأرض معه. عند خطأ سؤال عادي ينتقل السؤال إلى الخصم فقط في مباراة المملكتين.'],
+ ['المهمة الجانبية','يمكن تشغيل التخمين كل جولتين أو ثلاث. لكل تلميح محاولة لكل مملكة. بعد انتهاء المحاولات أو تسجيل التجاوز، ينتقل الحكم إلى التلميح التالي. الفائزة تختار أراضيها من الأراضي المحايدة.'],
+ ['الفوز','تفوز أول مملكة تصل إلى 10 أراضٍ، أو صاحبة أكبر مساحة عند امتلاء الخريطة. تظهر النتائج النهائية، ويحسب أفضل لاعب من الإجابات الفردية المسجلة.']
 ];
-function home(){A.innerHTML=`<section class="hero"><div><p class="subtitle">لعبة الاستراتيجية والثقافة</p><h1 class="brand">ممالك المعرفة</h1><button class="primary" id="newGame">ابدأ لعبة جديدة</button></div></section>`;qs('#newGame').onclick=showSlide}
-function slideVisual(i){if(i===2)return `<figure class="rule-visual map-preview"><img src="world-map-v2.png" alt="صورة خريطة ممالك المعرفة"><figcaption>الأرقام هي الأراضي التي تتوسع الدول بينها</figcaption></figure>`;if(i===4)return `<div class="rule-visual helper-preview"><div>💡<b>غششني</b><small>أول حرف</small></div><div>✌️<b>إجابتين</b><small>محاولتان</small></div><div>💬<b>مشاورة</b><small>نقاش الفريق</small></div><div>×2<b>دبلها</b><small>أرضان</small></div></div>`;if(i===6)return `<div class="rule-visual duel-preview"><span class="duel-team">الدولة المهاجمة</span><strong>⚔ أسرع إجابة</strong><span class="duel-team">الدولة المدافعة</span></div>`;return ''}
-function showSlide(){let s=slides[slide];A.innerHTML=`<section class="panel glass slides"><div><span>${slide+1} / ${slides.length}</span><h1>${s[0]}</h1><p>${s[1]}</p>${slideVisual(slide)}<button class="primary" id="next">${slide===slides.length-1?'إعداد المباراة':'التالي'}</button></div></section>`;qs('#next').onclick=()=>++slide<slides.length?showSlide():setup()}
-function colorOptions(selected){let colors=[['#187fa0','أزرق'],['#b83c4b','أحمر'],['#258b58','أخضر'],['#d79b25','ذهبي'],['#7145a5','بنفسجي'],['#d4662f','برتقالي']];return colors.map(([v,n])=>`<option value="${v}" ${v===selected?'selected':''}>${n}</option>`).join('')}
-const EMBLEMS=['♜','♞','♛','⚔','🛡','◆','✦','☀'];
-function emblemOptions(selected){return EMBLEMS.map(x=>`<option value="${x}" ${x===selected?'selected':''}>${x}</option>`).join('')}
-function countryCard(i){let defaults=['#187fa0','#b83c4b','#258b58','#d79b25'];return `<div class="country-setup"><div class="kingdom-identity"><span class="emblem-preview">${EMBLEMS[i]}</span><input id="country${i}" value="الدولة ${i+1}"></div><div class="identity-options"><label class="color-field">لون الدولة <select id="color${i}">${colorOptions(defaults[i])}</select></label><label class="color-field">شعار الدولة <select id="emblem${i}">${emblemOptions(EMBLEMS[i])}</select></label></div><div class="player-count"><button data-minus="${i}">−</button><b id="countLabel${i}">4 لاعبين</b><button data-plus="${i}">+</button></div><input id="count${i}" type="hidden" value="4"><div id="players${i}"></div></div>`}
-function setup(){A.innerHTML=`<section class="panel glass setup"><div class="logo">إعداد المملكة</div><section class="game-settings country-number"><label>عدد الدول <select id="countryCount"><option value="2">دولتان</option><option value="3">3 دول</option><option value="4">4 دول</option></select></label></section><div class="row" id="countryCards"></div><section class="game-settings"><h2>إعدادات المباراة</h2><label>لعبة التلميحات <select id="sideInterval"><option value="2">كل جولتين</option><option value="3">كل 3 جولات</option><option value="0">إلغاء</option></select></label><label>صعوبة الأسئلة <select id="difficulty"><option value="random">عشوائية</option><option value="easy">سهلة</option><option value="medium">متوسطة</option><option value="hard">صعبة</option></select></label></section><button class="primary" id="make">ابدأ المباراة</button></section>`;qs('#countryCount').onchange=renderCountryCards;renderCountryCards();qs('#make').onclick=create}
-function renderCountryCards(){let n=+qs('#countryCount').value;qs('#countryCards').innerHTML=Array.from({length:n},(_,i)=>countryCard(i)).join('');for(let i=0;i<n;i++){players(i);qs('#emblem'+i).onchange=e=>e.target.closest('.country-setup').querySelector('.emblem-preview').textContent=e.target.value}document.querySelectorAll('[data-plus]').forEach(b=>b.onclick=()=>changeCount(+b.dataset.plus,1));document.querySelectorAll('[data-minus]').forEach(b=>b.onclick=()=>changeCount(+b.dataset.minus,-1))}
-function changeCount(i,d){let e=qs('#count'+i),n=Math.min(12,Math.max(1,+e.value+d));e.value=n;qs('#countLabel'+i).textContent=`${n} ${n===1?'لاعب':'لاعبين'}`;players(i)}
-function players(i){let n=+qs('#count'+i).value,old=[...document.querySelectorAll('.p'+i)].map(x=>x.value);qs('#players'+i).innerHTML=Array.from({length:n},(_,j)=>`<input class="p${i}" value="${old[j]||`لاعب ${j+1}`}" placeholder="اسم اللاعب ${j+1}">`).join('')}
-async function call(path,method='GET',data){let r=await fetch(path,{method,headers:{'content-type':'application/json','x-host-token':token||''},body:data?JSON.stringify(data):null}),x=await r.json();if(!r.ok)throw Error(x.error);return x}
-async function create(){let count=+qs('#countryCount').value,countries=Array.from({length:count},(_,i)=>({name:qs('#country'+i).value,color:qs('#color'+i).value,emblem:qs('#emblem'+i).value,players:[...document.querySelectorAll('.p'+i)].map(x=>x.value)}));if(new Set(countries.map(x=>x.color)).size!==countries.length)return alert('اختر لونًا مختلفًا لكل دولة');if(new Set(countries.map(x=>x.emblem)).size!==countries.length)return alert('اختر شعارًا مختلفًا لكل دولة');let settings={sideInterval:+qs('#sideInterval').value,difficulty:qs('#difficulty').value},excluded=JSON.parse(localStorage.getItem('mamalik-used-v3')||'[]');let x=await call('/api/create','POST',{countries,settings,excluded});room=x.room;token=x.token;state=x.state;render()}
-function saveUsed(){let a=new Set(JSON.parse(localStorage.getItem('mamalik-used-v3')||'[]'));state.used?.forEach(x=>a.add(x));localStorage.setItem('mamalik-used-v3',JSON.stringify([...a]))}
-async function act(action,data={}){clearInterval(questionTimer);try{state=await call(`/api/${room}/action`,'POST',{action,...data});saveUsed();if(state.lastResult?.id&&state.lastResult.id!==shownResult){shownResult=state.lastResult.id;return result(state.lastResult)}if(state.phase==='countdown')return countdown();render()}catch(e){alert(e.message);render()}}
-function header(){return `<header class="topbar"><div class="logo">♜ ممالك المعرفة</div><div class="score">${state.countries.map((x,i)=>`<div class="nation ${i===state.turn?'nation-active':''}" style="--nation:${x.color};border-color:${x.color}"><span class="mini-emblem">${x.emblem}</span>${x.name} · ${state.lands.filter(l=>l.owner===i).length}</div>`).join('')}</div></header>`}
-function board(showTurn=false){let active=state.countries[state.turn];return `${showTurn?`<div class="active-kingdom" style="--turn:${active.color}"><span class="kingdom-emblem">${active.emblem}</span><div><small>الدور الآن</small><strong>${active.name}</strong></div></div>`:''}<div class="board"><div class="map">${state.lands.map((l,i)=>{let owner=l.owner===null?null:state.countries[l.owner];return `<button class="land ${state.targets.includes(i)?'sel':''} ${l.owner===state.turn?'owner-active':''}" style="${owner?`background:${owner.color}`:''}" data-i="${i}">${owner?`<span class="land-emblem">${owner.emblem}</span>`:''}<b>${i+1}</b><small>${l.category}</small></button>`}).join('')}</div></div>`}
-function render(){clearTimeout(uiTimer);clearInterval(questionTimer);let c=state.countries[state.turn];if(state.phase==='lottery')return lottery();if(state.phase==='draw')return draw(c);if(state.phase==='choose')return choose(c);if(state.phase==='question'||state.phase==='steal')return normalQuestion(c);if(state.phase==='duel')return duel();if(state.phase==='sideIntro')return sideIntro();if(state.phase==='sideMission')return sideMission();if(state.phase==='sideSuccess')return sideSuccess();if(state.phase==='sideReveal')return sideReveal();if(state.phase==='sideChoose')return sideChoose();if(state.phase==='mapResult')return mapResult();if(state.phase==='finished')return victory();A.innerHTML=''}
-function lottery(){A.innerHTML=`<section class="lottery-screen"><div class="lottery-crown">♛</div><p>قرعة بداية المملكة</p><div class="lottery-emblem" id="lotteryEmblem">${state.countries[0].emblem}</div><h1 id="lotteryName">${state.countries[0].name}</h1><p id="lotteryText">جاري اختيار الدولة التي تبدأ...</p><button class="primary" id="beginGame" hidden>ابدأ اللعب</button></section>`;let name=qs('#lotteryName'),emblem=qs('#lotteryEmblem'),n=0,spin=setInterval(()=>{let c=state.countries[n++%state.countries.length];name.textContent=c.name;emblem.textContent=c.emblem;name.style.color=c.color;emblem.style.borderColor=c.color},120);uiTimer=setTimeout(()=>{clearInterval(spin);let c=state.countries[state.startingTeam];name.textContent=c.name;emblem.textContent=c.emblem;name.style.color=c.color;emblem.style.borderColor=c.color;qs('#lotteryText').textContent='هي الدولة التي ستبدأ أولًا';qs('#beginGame').hidden=false;qs('#beginGame').onclick=()=>act('begin')},3000)}
-function draw(c){A.innerHTML=`<main class="panel">${header()}<section class="control glass player-draw-card" style="--turn:${c.color}"><div class="draw-emblem">${c.emblem}</div><div class="turn">اختيار لاعب ${c.name}</div><p class="selected-land-note">تم اختيار الأرض · الآن من سيجيب؟</p><div class="player-reel" id="reel">${c.players[0]}</div><p id="drawText">جاري اختيار اللاعب...</p><button class="primary draw-next" id="goMap" hidden>التالي</button></section></main>`;let r=qs('#reel'),n=0,spin=setInterval(()=>r.textContent=c.players[n++%c.players.length],100);uiTimer=setTimeout(()=>{clearInterval(spin);r.textContent=c.players[state.player];qs('#drawText').textContent='اللاعب المختار';qs('#goMap').hidden=false;qs('#goMap').onclick=()=>act('confirmPlayer')},2400)}
-function choose(c){A.innerHTML=`<main class="map-only"><div class="map-toolbar"><span>${state.note}</span>${c.helps.double?`<button id="armDouble" class="draw-double">دبلها (${c.helps.double})</button>`:''}</div>${board(true)}</main>`;if(qs('#armDouble'))qs('#armDouble').onclick=()=>act('armDouble');document.querySelectorAll('.land').forEach(b=>b.onclick=()=>act('target',{index:+b.dataset.i}))}
-function countdown(){let n=5;A.innerHTML=`<section class="result-screen countdown-screen"><div><p>${state.note}</p><h1 class="countdown-five">${n}</h1><h2>سيبدأ السؤال</h2></div></section>`;uiTimer=setInterval(()=>{if(--n<=0){clearInterval(uiTimer);act('start')}else qs('.countdown-five').textContent=n},1000)}
-function result(r){let failed=r.type==='attackFailed';A.innerHTML=`<section class="result-screen ${r.correct?'good':'bad'} ${failed?'attack-failed':''}"><div><div class="result-icon">${r.correct?'✓':'✕'}</div><h1 class="result-title">${failed?'فشل الهجوم':r.correct?'إجابة صحيحة':'إجابة خاطئة'}</h1>${failed&&r.detail?`<div class="correct-reveal">${r.detail}</div>`:!r.correct&&r.final?`<div class="correct-reveal">الإجابة الصحيحة: ${r.answer}</div>`:''}</div></section>`;uiTimer=setTimeout(render,failed?3200:!r.correct&&r.final?3500:2000)}
-function normalQuestion(c){let steal=state.phase==='steal',answering=steal?state.countries[state.stealTeam]:c;A.innerHTML=`<main class="panel">${header()}<section class="control glass"><h2>${steal?`فرصة ${answering.name}`:c.players[state.player]}</h2><div class="question-timer" id="timer"></div><div class="question">${state.question.text}</div>${state.hint?`<p class="answer-hint">أول حرف: ${state.hint}</p>`:''}<div class="answerbox"><input id="typed" placeholder="اكتب الإجابة">${state.twoAnswers&&!steal?'<input id="typed2" placeholder="الإجابة الثانية">':''}<button class="action" id="send">اعتماد الإجابة</button></div>${steal?'':`<div class="helpers">${c.helps.consult?`<button data-helper="consult">مشاورة (${c.helps.consult})</button>`:''}${c.helps.hint?`<button data-helper="hint">غششني (${c.helps.hint})</button>`:''}${c.helps.twoAnswers?`<button data-helper="twoAnswers">إجابتين (${c.helps.twoAnswers})</button>`:''}</div>`}<p class="note">${state.note}</p></section></main>`;document.querySelectorAll('[data-helper]').forEach(b=>b.onclick=()=>act('helper',{helper:b.dataset.helper}));qs('#send').onclick=()=>act(steal?'steal':'submit',{text:qs('#typed').value,text2:qs('#typed2')?.value||''});timer(steal?'steal':'submit')}
-function timer(expireAction){let expired=false,tick=()=>{let left=Math.max(0,Math.ceil((state.endsAt-Date.now())/1000));qs('#timer').textContent=left;if(!left&&!expired){expired=true;act(expireAction,{text:''})}};tick();questionTimer=setInterval(tick,250)}
-function duel(){let shown=state.answerShown,teams=[state.turn,state.defender];A.innerHTML=`<main class="panel duel-page">${header()}<section class="control glass"><h2>⚔ مواجهة أسرع إجابة</h2><div class="question-timer" id="timer"></div><div class="question">${state.question.text}</div>${shown?`<div class="correct-reveal">الإجابة: ${state.question.answer}</div><h3>من أجاب أولًا؟</h3><div class="duel-buttons">${teams.map(i=>`<button data-team="${i}" style="background:${state.countries[i].color}">${state.countries[i].name}</button>`).join('')}<button id="nobody">لم يجب أحد</button></div>`:'<button class="primary" id="showAnswer">عرض الإجابة</button>'}</section></main>`;if(shown){qs('#timer').textContent='—';document.querySelectorAll('[data-team]').forEach(b=>b.onclick=()=>act('duelResult',{team:+b.dataset.team}));qs('#nobody').onclick=()=>act('duelResult',{team:null})}else{qs('#showAnswer').onclick=()=>act('revealAnswer');timer('revealAnswer')}}
-function sideIntro(){A.innerHTML=`<section class="side-intro-screen"><div class="side-intro-rays"></div><div class="side-intro-star">★</div><p>استعدوا يا ملوك المعرفة</p><h1>سوف تبدأ<br><span>المهمة الجانبية</span></h1><div class="side-intro-rule"><b>3 تلميحات</b><i></i><b>3 ثم 2 ثم أرض واحدة</b></div><button class="primary" id="beginSideMission">ابدأ التلميح الأول</button></section>`;qs('#beginSideMission').onclick=()=>act('beginSideMission')}
-function sideMission(){let m=state.sideMission,prize=3-state.sideHint,revealed=m.hints.slice(0,state.sideHint+1);A.innerHTML=`<section class="side-mission clue-mission"><div class="mission-icon">★</div><p class="mission-kicker">مهمة جانبية · ${m.type}</p><h1>من أنا؟</h1><div class="prize-badge">جائزة هذا التلميح: ${prize} ${prize===1?'أرض':'أراضٍ'}</div><div class="clue-stack">${revealed.map((h,i)=>`<article class="clue-card"><b>التلميح ${i+1}</b><p>${h}</p></article>`).join('')}</div><h2>حدد الدولة الأسرع ثم اكتب إجابتها</h2><div class="side-team-grid">${state.countries.map((c,i)=>`<div class="side-team-card ${state.sideAttempts.includes(i)?'attempted':''}" style="--team:${c.color}"><h3>${c.name}</h3>${state.sideAttempts.includes(i)?'<strong>إجابة خاطئة — تنتظر التلميح التالي</strong>':`<input id="sideAnswer${i}" placeholder="اكتب إجابة الدولة"><button data-side-guess="${i}">اعتماد إجابة ${c.name}</button>`}</div>`).join('')}</div><p class="note">${state.note}</p><button class="ghost-side" id="nextHint">${state.sideHint<2?'لم يعرف أحد أو انتهت المحاولات — التلميح التالي':'لم يعرف أحد — عرض الإجابة'}</button></section>`;document.querySelectorAll('[data-side-guess]').forEach(b=>b.onclick=()=>{let team=+b.dataset.sideGuess,text=qs('#sideAnswer'+team).value.trim();if(!text)return alert('اكتب إجابة الدولة أولًا');act('sideGuess',{team,text})});qs('#nextHint').onclick=()=>act('nextSideHint')}
-function sideSuccess(){let c=state.countries[state.sideWinner],reward=state.sideReward;A.innerHTML=`<section class="side-success-screen" style="--winner:${c.color}"><div class="success-confetti">${Array.from({length:18},(_,i)=>`<i style="--i:${i}"></i>`).join('')}</div><div class="success-seal">✓</div><p>المهمة الجانبية</p><h1>إجابة صحيحة!</h1><h2>${c.name}</h2><div class="success-answer">الإجابة: <b>${state.sideMission.answer}</b></div><div class="success-prize">فزتم بـ <strong>${reward}</strong> ${reward===1?'أرض':'أراضٍ'}</div><button class="primary" id="collectSideReward">اختيار الأراضي</button></section>`;qs('#collectSideReward').onclick=()=>act('collectSideReward')}
-function sideReveal(){A.innerHTML=`<section class="side-mission side-reveal"><div class="mission-icon">؟</div><p>انتهت المهمة دون فائز</p><h1>${state.sideMission.answer}</h1><div class="clue-card"><b>الإجابة الصحيحة</b><p>${state.sideMission.hints[2]}</p></div><button class="primary" id="finishSide">متابعة المباراة</button></section>`;qs('#finishSide').onclick=()=>act('finishSideReveal')}
-function sideChoose(){let team=state.sideWinner,reward=Math.min(state.sideReward,state.lands.filter(l=>l.owner===null).length);A.innerHTML=`<main class="map-only"><div class="map-toolbar"><strong style="color:${state.countries[team].color}">${state.countries[team].name}: اختاروا ${reward} ${reward===1?'أرضًا محايدة':'أراضٍ محايدة'} (${state.sidePicks.length}/${reward})</strong></div>${board()}</main>`;document.querySelectorAll('.land').forEach(b=>b.onclick=()=>act('target',{index:+b.dataset.i}))}
-function mapResult(){A.innerHTML=`<main class="map-only map-result"><div class="map-toolbar"><strong>${state.note}</strong></div>${board()}</main>`;uiTimer=setTimeout(()=>act('continue'),5000)}
-function victory(){let w=state.countries[state.winner],b=state.bestPlayer;A.innerHTML=`<section class="victory-screen"><div class="victory-crown">♛</div><p>المملكة الفائزة</p><h1>${w.name}</h1><div class="winner-score">${state.lands.filter(l=>l.owner===state.winner).length} أرضًا</div>${b?`<div class="best-player"><span>نجم المباراة</span><strong>${b.name}</strong><small>${b.correct} إجابات صحيحة${b.avgMs?` · متوسط ${Math.round(b.avgMs/1000)} ث` :''}</small></div>`:''}<button class="primary" onclick="location.reload()">لعبة جديدة</button></section>`}
+function notify(text){
+ const element=document.querySelector('#notice');
+ element.textContent=text;
+ element.hidden=false;
+ clearTimeout(noticeTimer);
+ noticeTimer=setTimeout(()=>element.hidden=true,3400);
+}
+function stopTimers(){clearTimeout(delay);clearInterval(interval)}
+function phaseSound(key,sound){
+ if(shownPhase===key)return;
+ shownPhase=key;
+ playSound(sound);
+}
+function bonuses(){
+ return state.bonusMessages?.length?`<div class="bonus-banner" role="status">${state.bonusMessages.map(note=>`<p>✦ ${esc(note)}</p>`).join('')}</div>`:'';
+}
+
+function home(){
+ stopTimers();
+ slide=0;
+ A.innerHTML='<section class="hero"><div><h1 class="brand">ممالك المعرفة</h1><p class="subtitle">لعبة ثقافية استراتيجية تُلعب على شاشة واحدة</p><button class="primary" id="newGame">لعبة جديدة</button></div></section>';
+ qs('#newGame').onclick=()=>{playSound('draw');showSlide()};
+}
+function slideVisual(i){
+ if(i===2)return `<figure class="rule-visual map-preview"><img src="world-map-v2.png" alt="خريطة بطبيعة صحراوية وجبال وثلج">
+  <div class="tutorial-grid" aria-hidden="true">${Array.from({length:25},(_,n)=>`<i class="${n===14?'east':n===10?'west':n===2?'north':n===22?'south':''}">${n===14||n===10||n===2||n===22?'♜':''}</i>`).join('')}</div>
+  <figcaption>تبدأ الممالك من منتصف أطراف الخريطة.</figcaption></figure>`;
+ if(i===4||i===5)return '<div class="rule-visual helper-preview"><div>💡<b>غششني</b><small>أول حرف</small></div><div>✌<b>إجابتين</b><small>محاولتان</small></div><div>💬<b>المشاورة</b><small>نقاش المجموعة</small></div><div>×2<b>دبلها</b><small>أرضان</small></div></div>';
+ if(i===6||i===7)return '<div class="rule-visual duel-preview"><span class="duel-team">المهاجم</span><strong>⚔ أسرع إجابة</strong><span class="duel-team">المدافع</span></div>';
+ if(i===8)return '<div class="rule-visual example-prizes"><span>التلميح الأول <b>3 أراضٍ</b></span><span>التلميح الثاني <b>أرضان</b></span><span>التلميح الثالث <b>أرض واحدة</b></span></div>';
+ if(i===9)return '<div class="rule-visual win-preview"><span aria-hidden="true">♛</span><strong>10 أراضٍ</strong><span>أو الصدارة عند اكتمال الخريطة</span></div>';
+ return '';
+}
+function showSlide(){
+ const [title,body]=slides[slide];
+ A.innerHTML=`<section class="panel glass slides"><div><span>${slide+1} / ${slides.length}</span><h1>${title}</h1><p>${body}</p>${slideVisual(slide)}
+  <div class="slide-controls">${slide?'<button class="secondary" id="back">السابق</button>':''}
+  <button class="primary" id="next">${slide===slides.length-1?'ابدأ اللعبة':'التالي'}</button></div></div></section>`;
+ qs('#next').onclick=()=>slide===slides.length-1?setup():(slide++,showSlide());
+ if(qs('#back'))qs('#back').onclick=()=>{slide--;showSlide()};
+}
+function kingdomCard(i){
+ return `<section class="country-setup" data-kingdom="${i}"><div class="kingdom-identity"><span class="emblem-preview">${emblems[i]}</span>
+  <label>اسم المملكة<input maxlength="36" id="country${i}" value="المملكة ${i+1}"></label></div>
+  <div class="identity-options"><label>اللون<select id="color${i}">${colors.map(([value,name],j)=>`<option value="${value}" ${i===j?'selected':''}>${name}</option>`).join('')}</select></label>
+  <label>الشعار<select id="emblem${i}">${emblems.map((symbol,j)=>`<option value="${symbol}" ${i===j?'selected':''}>${symbol}</option>`).join('')}</select></label></div>
+  <div class="player-count"><button type="button" data-delta="-1" aria-label="إنقاص اللاعبين">−</button>
+  <label>عدد اللاعبين<input id="count${i}" type="number" inputmode="numeric" min="1" max="12" value="4"></label>
+  <button type="button" data-delta="1" aria-label="زيادة اللاعبين">+</button></div><div id="players${i}" class="player-inputs"></div></section>`;
+}
+function setup(){
+ A.innerHTML=`<section class="panel glass setup"><h1>إعداد المباراة</h1>
+  <label class="group-select">عدد الممالك <select id="countryCount"><option value="2">مملكتان</option><option value="3">ثلاث ممالك</option><option value="4">أربع ممالك</option></select></label>
+  <div class="kingdom-setup-grid" id="countryCards"></div>
+  <section class="game-settings"><label>مستوى الأسئلة <select id="difficulty"><option value="random">عشوائية</option><option value="easy">سهلة</option><option value="medium">متوسطة</option><option value="hard">صعبة</option></select></label>
+  <label>المهمة الجانبية <select id="sideInterval"><option value="2">كل جولتين</option><option value="3">كل ثلاث جولات</option><option value="0">إلغاء</option></select></label></section>
+  <button class="primary" id="make">إجراء القرعة</button>
+ </section>`;
+ const cards=qs('#countryCards');
+ cards.innerHTML=Array.from({length:4},(_,i)=>kingdomCard(i)).join('');
+ function visible(){
+  const count=Number(qs('#countryCount').value);
+  [...cards.children].forEach((card,i)=>card.hidden=i>=count);
+  cards.dataset.groups=count;
+ }
+ for(const [i,card] of [...cards.children].entries()){
+  const count=qs('#count'+i);
+  const names=[];
+  function players(){
+   const fields=qs('#players'+i);
+   [...fields.children].forEach((input,j)=>names[j]=input.value);
+   const amount=Math.min(12,Math.max(1,Math.floor(Number(count.value)||1)));
+   count.value=amount;
+   fields.innerHTML=Array.from({length:amount},(_,j)=>`<input maxlength="36" aria-label="اسم اللاعب ${j+1}" value="${esc(names[j]??`لاعب ${j+1}`)}">`).join('');
+  }
+  count.onchange=players;
+  card.querySelectorAll('[data-delta]').forEach(button=>button.onclick=()=>{
+   count.value=Number(count.value)+Number(button.dataset.delta);
+   players();
+  });
+  qs('#emblem'+i).onchange=event=>card.querySelector('.emblem-preview').textContent=event.target.value;
+  players();
+ }
+ qs('#countryCount').onchange=visible;
+ qs('#make').onclick=create;
+ visible();
+}
+
+function historyIds(){
+ try{
+  const value=JSON.parse(localStorage.getItem(storageKey)||'[]');
+  return Array.isArray(value)?value:[];
+ }catch{return []}
+}
+function saveHistory(){
+ try{localStorage.setItem(storageKey,JSON.stringify([...new Set([...historyIds(),...state.used])]))}catch{}
+}
+async function call(path,data){
+ const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-host-token':token||''},body:JSON.stringify(data)});
+ const answer=await response.json();
+ if(!response.ok)throw new Error(answer.error);
+ return answer;
+}
+async function create(){
+ if(busy)return;
+ busy=true;qs('#make').disabled=true;
+ try{
+  const count=Number(qs('#countryCount').value);
+  const countries=Array.from({length:count},(_,i)=>({
+   name:qs('#country'+i).value,color:qs('#color'+i).value,emblem:qs('#emblem'+i).value,
+   players:[...qs('#players'+i).children].map(field=>field.value)
+  }));
+  const settings={difficulty:qs('#difficulty').value,sideInterval:Number(qs('#sideInterval').value)};
+  const match=await call('/api/create',{countries,settings,excluded:historyIds()});
+  ({room,token,state}=match);
+  offset=state.serverNow-Date.now();
+  shownResult=0;shownPhase='';
+  playSound('draw');
+  render();
+ }catch(error){notify(error.message);qs('#make').disabled=false}
+ finally{busy=false}
+}
+async function act(action,data={}){
+ if(busy)return false;
+ busy=true;
+ const previous=state;
+ const draft=new Map([...A.querySelectorAll('.answerbox input,.side-team-card input')].map(input=>[input.id,input.value]));
+ try{
+  state=await call(`/api/${room}/action`,{action,...data});
+  offset=state.serverNow-Date.now();
+  saveHistory();
+  render();
+  if(previous.phase===state.phase&&previous.question?.text===state.question?.text&&previous.sideHint===state.sideHint){
+   for(const [id,value] of draft){const input=document.getElementById(id);if(input)input.value=value}
+  }
+  return true;
+ }catch(error){notify(error.message);return false}
+ finally{busy=false}
+}
+async function timedAction(action){
+ const phase=state.phase;
+ if(await act(action)||state.phase!==phase||qs('#retryTimed'))return;
+ const retry=document.createElement('button');
+ retry.className='secondary retry-timed';
+ retry.id='retryTimed';
+ retry.textContent='حاول المتابعة مرة أخرى';
+ retry.onclick=()=>{retry.remove();timedAction(action)};
+ A.firstElementChild.append(retry);
+}
+function clock(deadline,onExpire){
+ const counter=qs('#timer');
+ let lastValue,expired=false;
+ const tick=()=>{
+  const left=Math.max(0,Math.ceil((deadline-now())/1000));
+  counter.textContent=left;
+  if(lastValue!==undefined&&lastValue!==left&&left>0&&(state.phase==='countdown'||left<=3))playSound('count');
+  lastValue=left;
+  if(!left&&!expired&&!busy){
+   expired=true;
+   clearInterval(interval);
+   delay=setTimeout(onExpire,45);
+  }
+ };
+ interval=setInterval(tick,150);
+ tick();
+}
+function reel(items,selected,duration,button,onComplete,show,onSettled){
+ let index=0;
+ show(items[0]);
+ if(!motion.matches)interval=setInterval(()=>show(items[index++%items.length]),95);
+ delay=setTimeout(()=>{
+  clearInterval(interval);
+  show(selected);
+  button.hidden=false;
+  button.onclick=onComplete;
+  onSettled();
+  playSound('draw');
+ },motion.matches?160:duration);
+}
+function lottery(){
+ A.innerHTML='<section class="lottery-screen"><div class="lottery-crown">♛</div><p>قرعة بداية المملكة</p><div class="lottery-emblem" id="lotteryEmblem"></div><h1 id="lotteryName"></h1><p id="lotteryText">جاري اختيار المملكة التي تبدأ</p><button class="primary" id="beginGame" hidden>ابدأ اللعب</button></section>';
+ const button=qs('#beginGame');
+ reel(state.countries,state.countries[state.startingTeam],2800,button,()=>act('begin'),team=>{
+  qs('#lotteryName').textContent=team.name;
+  qs('#lotteryEmblem').textContent=team.emblem;
+  qs('#lotteryEmblem').style.borderColor=team.color;
+ },()=>{qs('#lotteryText').textContent='المملكة التي تبدأ أولًا'});
+}
+function draw(team){
+ A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass player-draw-card" style="--turn:${team.color}">
+  ${bonuses()}<div class="draw-emblem">${team.emblem}</div><h1>اختيار لاعب ${esc(team.name)}</h1>
+  <p>الأرض ${state.targets[0]+1} · ${esc(state.lands[state.targets[0]].category)}</p>
+  <div class="player-reel spinning" id="reel"></div><button class="primary draw-next" id="goMap" hidden>التالي</button>
+ </section></section>`;
+ const button=qs('#goMap');
+ reel(team.players,team.players[state.player],2200,button,()=>act('confirmPlayer'),
+  name=>{qs('#reel').textContent=name},
+  ()=>{qs('#reel').classList.remove('spinning')});
+}
+function bindLands(){
+ A.querySelectorAll('.land[data-i]:enabled').forEach(button=>button.onclick=()=>act('target',{index:Number(button.dataset.i)}));
+}
+function mapTurn(){
+ const side=state.phase==='sideChoose';
+ const team=state.countries[side?state.sideWinner:state.turn];
+ const after=state.phase==='afterDraw';
+ const targetNames=state.targets.map(index=>index+1).join('، ');
+ const reward=side?Math.min(state.sideReward,state.lands.filter(land=>land.owner===null).length):0;
+ const title=side?'اختيار أراضي الجائزة':state.phase==='choose'?'اختيار الأرض':state.double?'دبلها':'قبل السؤال';
+ const instructions=side?`اختاروا ${landLabel(reward)} من الأراضي المحايدة (${state.sidePicks.length}/${reward})`:state.note;
+ A.innerHTML=`<section class="map-only">${kingdomHeader(state)}<div class="map-session">
+  <section class="map-instructions" style="--turn:${team.color}">
+   <span class="kingdom-emblem" aria-hidden="true">${team.emblem}</span><small>${side?'المملكة الفائزة بالمهمة':`الدور الآن · الجولة ${state.round+1}`}</small>
+   <h1>${esc(team.name)}</h1><h2>${title}</h2><p>${esc(instructions)}</p>
+   ${!side&&targetNames?`<p class="selected-land-note">الأراضي المحددة ${targetNames}</p>`:''}
+   ${after?`<div class="map-actions">${state.doubleAvailable&&!state.double?'<button class="draw-double" id="armDouble">استخدم دبلها</button>':''}
+   <button class="primary" id="confirmTargets">التالي</button></div>`:''}
+   ${state.phase==='choose'?'<p class="map-key"><span>□ أرض محايدة متاحة</span><span>⚔ أرض خصم يمكن مهاجمتها</span></p>':''}
+   ${bonuses()}
+  </section>${board(state,!after)}
+ </div></section>`;
+ bindLands();
+ if(qs('#armDouble'))qs('#armDouble').onclick=()=>act('armDouble');
+ if(qs('#confirmTargets'))qs('#confirmTargets').onclick=()=>act('confirmTargets');
+}
+function countdown(){
+ A.innerHTML=`<section class="result-screen countdown-screen"><div><p>${esc(state.note)}</p><h1 class="countdown-five" id="timer">5</h1><h2>سيبدأ السؤال</h2></div></section>`;
+ clock(state.endsAt,()=>{playSound('go');timedAction('start')});
+}
+function answerResult(result){
+ const failed=result.type==='attackFailed';
+ playSound(failed?'fail':result.correct?'correct':'wrong');
+ A.innerHTML=`<section class="result-screen ${result.correct?'good':'bad'} ${failed?'attack-failed':''}" role="status"><div>
+  <div class="result-icon" aria-hidden="true">${result.correct?'✓':'✕'}</div><h1 class="result-title">${failed?'فشل الهجوم':result.correct?'إجابة صحيحة':'إجابة خاطئة'}</h1>
+  ${result.detail?`<p>${esc(result.detail)}</p>`:''}
+  ${!result.correct&&result.final?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(result.answer)}</b></div>`:''}
+ </div></section>`;
+ delay=setTimeout(render,Math.max(0,result.until-now()));
+}
+function normalQuestion(){
+ const steal=state.phase==='steal',team=state.countries[steal?state.stealTeam:state.turn];
+ const canUse={hint:!state.hint,twoAnswers:!state.twoAnswers,consult:!state.consulting};
+ const helpers=steal?'':Object.entries(canUse).filter(([key,available])=>available&&team.helps[key]).map(([key])=>
+  `<button data-helper="${key}">${helpNames[key]} (${team.helps[key]})</button>`).join('');
+ A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass quiz-panel" style="--turn:${team.color}">
+  <div class="question-team"><span aria-hidden="true">${team.emblem}</span> ${esc(team.name)}</div>
+  <h2>${steal?'فرصة الإجابة بعد المشاورة':esc(team.players[state.player])}</h2>
+  <div class="question-timer" id="timer" aria-label="ثواني الإجابة المتبقية">30</div>
+  <p class="question">${esc(state.question.text)}</p>
+  ${state.hint?`<p class="answer-hint">أول حرف <b>${esc(state.hint)}</b></p>`:''}
+  <form class="answerbox"><input id="typed" maxlength="120" aria-label="الإجابة الأولى" placeholder="اكتب الإجابة" autocomplete="off">
+   ${state.twoAnswers?'<input id="typed2" maxlength="120" aria-label="الإجابة الثانية" placeholder="الإجابة الثانية" autocomplete="off">':''}
+   <button class="action" type="submit">اعتماد الإجابة</button>
+  </form>
+  ${helpers?`<div class="helpers">${helpers}</div>`:''}<p class="note">${esc(state.note)}</p>
+ </section></section>`;
+ const action=steal?'steal':'submit';
+ qs('form').onsubmit=event=>{
+  event.preventDefault();
+  const text=qs('#typed').value.trim(), text2=qs('#typed2')?.value.trim()||'';
+  if(!text&&!text2)return notify('اكتب الإجابة أولًا');
+  act(action,{text,text2});
+ };
+ A.querySelectorAll('[data-helper]').forEach(button=>button.onclick=()=>act('helper',{helper:button.dataset.helper}));
+ qs('#typed').focus({preventScroll:true});
+ clock(state.endsAt,()=>timedAction(action));
+}
+function duel(){
+ const shown=state.answerShown;
+ const sides=[state.turn,state.defender];
+ A.innerHTML=`<section class="panel duel-page">${kingdomHeader(state)}<section class="control glass quiz-panel">
+  <h1>⚔ مواجهة أسرع إجابة</h1><div class="duel-preview">${sides.map((id,i)=>`<span class="duel-team" style="--turn:${state.countries[id].color}"><small>${i?'المدافعة':'المهاجمة'}</small>${state.countries[id].emblem} ${esc(state.countries[id].name)}</span>`).join('')}</div>
+  <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':'20'}</div><p class="question">${esc(state.question.text)}</p>
+  ${shown?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(state.question.answer)}</b></div><h2>من أجاب بشكل صحيح أولًا؟</h2>
+   <div class="duel-buttons">${sides.map(id=>`<button data-team="${id}" style="--turn:${state.countries[id].color}">${esc(state.countries[id].name)}</button>`).join('')}
+   <button class="secondary" id="nobody">لم يجب أحد</button></div>`:'<button class="primary" id="showAnswer">عرض الإجابة</button>'}
+ </section></section>`;
+ phaseSound('duel-'+state.used.length,'attack');
+ if(shown){
+  A.querySelectorAll('[data-team]').forEach(button=>button.onclick=()=>act('duelResult',{team:Number(button.dataset.team)}));
+  qs('#nobody').onclick=()=>act('duelResult',{team:null});
+ }else{
+  qs('#showAnswer').onclick=()=>act('revealAnswer');
+  clock(state.endsAt,()=>timedAction('revealAnswer'));
+ }
+}
+function sideIntro(){
+ A.innerHTML='<section class="side-intro-screen"><div class="side-intro-rays"></div><div class="side-intro-star">★</div><h1>ستبدأ <span>المهمة الجانبية</span></h1><div class="side-intro-rule"><b>3 تلميحات</b><i></i><b>3 أراضٍ، ثم أرضان، ثم أرض واحدة</b></div><button class="primary" id="beginSideMission">ابدأ التلميح الأول</button></section>';
+ phaseSound('side-'+state.round,'side');
+ qs('#beginSideMission').onclick=()=>act('beginSideMission');
+}
+function sideMission(){
+ const mission=state.sideMission, prize=3-state.sideHint;
+ const allTried=state.sideAttempts.length===state.countries.length;
+ A.innerHTML=`<section class="side-mission clue-mission"><p class="mission-kicker">المهمة الجانبية · ${esc(mission.type)}</p>
+  <h1>خمّن الإجابة</h1><div class="prize-badge">جائزة التلميح ${landLabel(prize)}</div>
+  <div class="clue-stack">${mission.hints.map((clue,i)=>`<article class="clue-card"><b>التلميح ${i+1}</b><p>${esc(clue)}</p></article>`).join('')}</div>
+  <h2>سجّل إجابة المملكة التي أجابت أولًا</h2>
+  <div class="side-team-grid" data-groups="${state.countries.length}">${state.countries.map((team,i)=>`<div class="side-team-card ${state.sideAttempts.includes(i)?'attempted':''}" style="--team:${team.color}">
+   <h3>${team.emblem} ${esc(team.name)}</h3>${state.sideAttempts.includes(i)?
+    `<strong>${state.sidePassed.includes(i)?'تجاوزت التلميح':'إجابة خاطئة'}</strong>`:
+    `<form data-side-guess="${i}"><input id="sideAnswer${i}" maxlength="120" aria-label="إجابة ${esc(team.name)}" placeholder="اكتب الإجابة" required>
+    <button type="submit">اعتماد الإجابة</button><button type="button" class="secondary" data-side-pass="${i}">تجاوز التلميح</button></form>`}
+   </div>`).join('')}</div>
+  <p class="note" role="status">${esc(state.note)}</p>
+  ${allTried?`<button class="primary" id="nextHint">${state.sideHint<2?'التلميح التالي':'عرض الإجابة الصحيحة'}</button>`:''}
+ </section>`;
+ A.querySelectorAll('[data-side-guess]').forEach(form=>form.onsubmit=event=>{
+  event.preventDefault();
+  const team=Number(form.dataset.sideGuess);
+  act('sideGuess',{team,text:qs('#sideAnswer'+team).value});
+ });
+ A.querySelectorAll('[data-side-pass]').forEach(button=>button.onclick=()=>act('sidePass',{team:Number(button.dataset.sidePass)}));
+ if(qs('#nextHint'))qs('#nextHint').onclick=()=>act('nextSideHint');
+}
+function sideSuccess(){
+ const team=state.countries[state.sideWinner];
+ A.innerHTML=`<section class="side-success-screen" style="--winner:${team.color}"><div class="success-confetti">${Array.from({length:18},(_,i)=>`<i style="--i:${i}"></i>`).join('')}</div>
+  <div class="success-seal">✓</div><h1>إجابة صحيحة</h1><h2>${team.emblem} ${esc(team.name)}</h2>
+  <div class="success-answer">${esc(state.sideMission.answer)}</div><p class="success-prize">الجائزة ${landLabel(state.sideReward)}</p>
+  <button class="primary" id="collectSideReward">اختيار الأراضي</button></section>`;
+ phaseSound('side-win-'+state.round,'correct');
+ qs('#collectSideReward').onclick=()=>act('collectSideReward');
+}
+function sideReveal(){
+ A.innerHTML=`<section class="side-mission side-reveal"><h1>الإجابة الصحيحة</h1><div class="correct-reveal">${esc(state.sideMission.answer)}</div>
+  <button class="primary" id="finishSide">متابعة المباراة</button></section>`;
+ qs('#finishSide').onclick=()=>act('finishSideReveal');
+}
+function mapResult(){
+ A.innerHTML=`<section class="map-only map-result">${kingdomHeader(state)}<div class="map-session"><section class="map-instructions"><h1>${esc(state.note)}</h1>${bonuses()}</section>${board(state)}</div></section>`;
+ delay=setTimeout(()=>timedAction('continue'),Math.max(5000,state.mapUntil-now()+45));
+}
+function victory(){
+ const winner=state.countries[state.winner],best=state.bestPlayer;
+ const rank=state.countries.map((team,index)=>({team,index,count:landCount(state,index)})).sort((a,b)=>b.count-a.count);
+ A.innerHTML=`<section class="victory-screen" style="--winner:${winner?.color||'#879196'}"><div class="final-board">
+  ${winner?`<div class="victory-crown" aria-hidden="true">${winner.emblem}</div><p>المملكة الفائزة</p><h1>${esc(winner.name)}</h1><div class="winner-score">${landLabel(landCount(state,state.winner))}</div>`:'<h1>النتائج الحالية</h1>'}
+  <div class="final-standings"><h2>النتائج النهائية</h2>${rank.map(({team,index,count})=>`<div class="final-kingdom ${state.winner===index?'winner-row':''}" style="--turn:${team.color}">
+    <span>${team.emblem}</span><strong>${esc(team.name)}</strong><b>${landLabel(count)}</b></div>`).join('')}</div>
+  ${best?`<div class="best-player"><span>أفضل لاعب</span><strong>${esc(best.name)}</strong><small>${esc(state.countries[best.team].name)} · ${best.correct} إجابة صحيحة · متوسط تسجيل الإجابة ${(best.avgMs/1000).toFixed(1)} ث</small></div>`:''}
+  <button class="primary" id="again">لعبة جديدة</button>
+ </div></section>`;
+ if(winner)phaseSound('finished','win');
+ qs('#again').onclick=home;
+}
+function exhausted(){
+ A.innerHTML=`<section class="panel glass control"><h1>انتهى بنك الأسئلة لهذا الإعداد</h1><p>${esc(state.note)}</p>
+  <button class="primary" id="showResults">عرض النتائج الحالية</button></section>`;
+ qs('#showResults').onclick=()=>act('endExhausted');
+}
+function render(){
+ stopTimers();
+ const result=state.lastResult;
+ if(result&&result.id!==shownResult&&result.until>now()){
+  shownResult=result.id;
+  answerResult(result);
+  return;
+ }
+ switch(state.phase){
+  case 'lottery': lottery();break;
+  case 'draw': draw(state.countries[state.turn]);break;
+  case 'choose': case 'afterDraw': case 'doubleChoose': case 'sideChoose': mapTurn();break;
+  case 'countdown': countdown();break;
+  case 'question': case 'steal': normalQuestion();break;
+  case 'duel': duel();break;
+  case 'sideIntro': sideIntro();break;
+  case 'sideMission': sideMission();break;
+  case 'sideSuccess': sideSuccess();break;
+  case 'sideReveal': sideReveal();break;
+  case 'mapResult': mapResult();break;
+  case 'finished': victory();break;
+  case 'questionsExhausted': exhausted();break;
+ }
+}
+bindSound(document.querySelector('#soundToggle'));
 home();

@@ -1,65 +1,74 @@
 import http from 'node:http';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {extname,join} from 'node:path';
-import {fileURLToPath} from 'node:url';
-import {QUESTIONS} from './questions.mjs';
-import {SIDE_MISSIONS} from './side-missions.mjs';
-const root=fileURLToPath(new URL('.',import.meta.url)),rooms=new Map();
-const json=(r,s,x)=>{r.writeHead(s,{'content-type':'application/json; charset=utf-8'});r.end(JSON.stringify(x))};
-const body=async q=>{let s='';for await(const c of q)s+=c;return JSON.parse(s||'{}')};
-const shuffle=a=>a.sort(()=>Math.random()-.5),code=()=>Math.random().toString(36).slice(2,7).toUpperCase();
-const adj=(a,b)=>Math.abs(Math.floor(a/5)-Math.floor(b/5))+Math.abs(a%5-b%5)===1;
-const nums={الاولى:1,الاول:1,واحد:1,واحده:1,الثاني:2,الثانيه:2,اثنان:2,اثنين:2,الثالث:3,الثالثه:3,ثلاثه:3,الرابع:4,الرابعه:4,اربعه:4,الخامس:5,الخامسه:5,خمسه:5,السادس:6,السادسه:6,سته:6,السابع:7,السابعه:7,سبعه:7,الثامن:8,الثامنه:8,ثمانيه:8,التاسع:9,التاسعه:9,تسعه:9,العاشر:10,العاشره:10,عشره:10};
-const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[\u064B-\u065F\u0670]/g,'').replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/[،,.!?]/g,' ').split(/\s+/).filter(Boolean).map(w=>nums[w]??w).filter(w=>!['السنه','سنه','العام','عام','عدد','الهجريه','للهجره'].includes(String(w)));
-const correct=(given,answer)=>{let a=norm(given),b=norm(answer),aa=a.join(''),bb=b.join('');if(!aa)return false;let an=a.filter(x=>typeof x==='number'),bn=b.filter(x=>typeof x==='number');return an.some(x=>bn.includes(x))||aa===bb||bb.includes(aa)||aa.includes(bb)};
-function publicState(g){let x=structuredClone(g);for(let i=0;i<x.lands.length;i++){if(!x.lands[i].bonusRevealed)delete x.lands[i].bonus;delete x.lands[i].difficulty}if(x.phase==='duel'&&!x.answerShown&&x.question)delete x.question.answer;if(x.sideMission&&!['sideSuccess','sideReveal','sideChoose','mapResult','finished'].includes(x.phase))delete x.sideMission.answer;return x}
-function seedBonuses(lands){let open=shuffle(lands.map((l,i)=>l.owner===null?i:-1).filter(i=>i>=0)).slice(0,10),types=['hint','twoAnswers','consult','double'];open.forEach((i,n)=>lands[i].bonus=types[n%4]);return lands}
-function revealBonus(g,i,team=g.turn){let l=g.lands[i];if(!l.bonus||l.bonusRevealed)return '';l.bonusRevealed=true;g.countries[team].helps[l.bonus]++;return l.bonus==='hint'?'وجدتم ميزة غششني!':l.bonus==='twoAnswers'?'وجدتم ميزة إجابتين!':l.bonus==='consult'?'وجدتم ميزة المشاورة!':'وجدتم ميزة دبلها!'}
-function pick(g,cat,diff){let excluded=new Set([...g.excluded,...g.used]),pool=QUESTIONS.filter(q=>q.category===cat&&q.difficulty===diff&&!excluded.has(q.id));if(!pool.length)pool=QUESTIONS.filter(q=>q.category===cat&&!excluded.has(q.id));return pool[Math.floor(Math.random()*pool.length)]}
-function prepareTurn(g){let c=g.countries[g.turn];if(!c.bag.length)c.bag=shuffle(c.players.map((_,i)=>i));g.player=c.bag.pop();g.phase='choose';g.question=null;g.targets=[];g.double=false;g.attack=false;g.defender=null;g.stealTeam=null;g.hint=null;g.twoAnswers=false;g.answerShown=false;g.note='اختر أرضًا محايدة أو هاجم أرضًا مجاورة للخصم'}
-function next(g){g.turn=(g.turn+1)%g.countries.length;prepareTurn(g)}
-function record(g,team,player,started){if(player==null)return;let s=g.countries[team].stats[player];s.correct++;s.totalMs+=Math.max(0,Date.now()-started)}
-function winnerInfo(g){let list=[];g.countries.forEach((c,team)=>c.players.forEach((name,i)=>list.push({name,team,correct:c.stats[i].correct,avgMs:c.stats[i].correct?Math.round(c.stats[i].totalMs/c.stats[i].correct):null})));list.sort((a,b)=>b.correct-a.correct||(a.avgMs??Infinity)-(b.avgMs??Infinity));return list[0]}
-function captured(g,team){return g.lands.filter(l=>l.owner===team).length}
-function decideWinner(g,preferred=null){let ten=g.countries.map((_,i)=>i).filter(i=>captured(g,i)>=10);if(ten.length)return ten.sort((a,b)=>captured(g,b)-captured(g,a))[0];if(g.lands.some(l=>l.owner===null))return null;let counts=g.countries.map((_,i)=>captured(g,i)),best=Math.max(...counts),leaders=counts.map((n,i)=>n===best?i:-1).filter(i=>i>=0);return leaders.includes(preferred)?preferred:leaders[0]}
-function afterCapture(g,team=g.turn){g.pendingWinner=decideWinner(g,team);g.phase='mapResult';g.mapResultReason='round';g.note='تم تحديث الخريطة'}
-function startSideMission(g){let pool=SIDE_MISSIONS.filter(m=>!g.usedSideMissions.includes(m.id));if(!pool.length){g.usedSideMissions=[];pool=SIDE_MISSIONS}g.sideMission=structuredClone(pool[Math.floor(Math.random()*pool.length)]);g.usedSideMissions.push(g.sideMission.id);g.sideHint=0;g.sideAttempts=[];g.sideWinner=null;g.sideReward=0;g.phase='sideIntro';g.note=`المهمة الجانبية بعد الجولة ${g.round}`}
-function finishRound(g){let nextTurn=(g.turn+1)%g.countries.length,cycleComplete=nextTurn===g.startingTeam;if(cycleComplete)g.round++;let neutral=g.lands.filter(l=>l.owner===null).length;if(cycleComplete&&g.settings.sideInterval&&neutral&&g.round%g.settings.sideInterval===0)startSideMission(g);else next(g)}
-async function api(req,res,url){
- const p=url.pathname.split('/').filter(Boolean);
- if(req.method==='POST'&&url.pathname==='/api/create'){
-  let b=await body(req),id=code(),token=crypto.randomUUID(),cats=[...new Set(QUESTIONS.map(q=>q.category))],levels=['easy','medium','hard'],interval=[0,2,3].includes(+b.settings?.sideInterval)?+b.settings.sideInterval:2,settings={sideMissions:interval>0,sideInterval:interval,difficulty:['easy','medium','hard','random'].includes(b.settings?.difficulty)?b.settings.difficulty:'random'};
-  if(!Array.isArray(b.countries)||b.countries.length<2||b.countries.length>4)return json(res,400,{error:'عدد الدول يجب أن يكون من دولتين إلى أربع دول'});
-  let starts={2:[14,10],3:[14,10,22],4:[2,14,10,22]}[b.countries.length],lands=seedBonuses(Array.from({length:25},(_,i)=>({owner:starts.indexOf(i)>=0?starts.indexOf(i):null,category:cats[i%cats.length],difficulty:settings.difficulty==='random'?levels[Math.floor(Math.random()*3)]:settings.difficulty})));
-  const emblems=['♜','♞','♛','⚔','🛡','◆','✦','☀'];
-  let countries=b.countries.map((c,i)=>({...c,emblem:emblems.includes(c.emblem)?c.emblem:emblems[i],helps:{consult:0,hint:0,twoAnswers:0,double:0},bag:shuffle(c.players.map((_,i)=>i)),stats:c.players.map(()=>({correct:0,totalMs:0}))}));
-  let startingTeam=Math.floor(Math.random()*countries.length),g={room:id,phase:'lottery',turn:startingTeam,startingTeam,player:0,countries,lands,targets:[],question:null,used:[],excluded:b.excluded||[],usedSideMissions:[],sideMission:null,sideHint:0,sideAttempts:[],sideWinner:null,sideReward:0,winner:null,pendingWinner:null,round:0,settings,mapResultReason:null,note:'جاري إجراء قرعة البداية'};rooms.set(id,{token,g});return json(res,200,{room:id,token,state:publicState(g)});
+import {extname} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createMatch,applyAction,publicState,GameRuleError} from './game.mjs';
+
+const publicFiles=new Set([
+ 'index.html','display.html','app.js','display.js','ui.js','sound.js',
+ 'style.css','animations.css','visuals.css','projection.css','world-map-v2.png'
+]);
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8',
+ '.js':'text/javascript; charset=utf-8','.png':'image/png'};
+const json=(res,status,data)=>{
+ res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
+ res.end(JSON.stringify(data));
+};
+async function readBody(req){
+ let raw='';
+ for await(const chunk of req){
+  raw+=chunk;
+  if(raw.length>60000)throw new GameRuleError('الطلب كبير جدًا',413);
  }
- let rm=rooms.get(p[1]);if(!rm)return json(res,404,{error:'الغرفة غير موجودة'});let g=rm.g;if(req.method==='GET')return json(res,200,publicState(g));if(req.headers['x-host-token']!==rm.token)return json(res,403,{error:'غير مصرح'});let b=await body(req),a=b.action;
- if(a==='begin'&&g.phase==='lottery'){prepareTurn(g);return json(res,200,publicState(g))}
- if(a==='beginSideMission'&&g.phase==='sideIntro'){g.phase='sideMission';g.note='التلميح الأول — الجائزة 3 أراضٍ';return json(res,200,publicState(g))}
- if(a==='sideGuess'&&g.phase==='sideMission'){let team=+b.team;if(!Number.isInteger(team)||team<0||team>=g.countries.length)return json(res,400,{error:'اختر الدولة التي أجابت أولًا'});if(g.sideAttempts.includes(team))return json(res,409,{error:'هذه الدولة جرّبت في هذا التلميح'});let ok=correct(b.text,g.sideMission.answer);if(ok){g.sideWinner=team;g.sideReward=3-g.sideHint;g.sidePicks=[];g.targets=[];g.phase='sideSuccess';g.note=`إجابة صحيحة! ${g.countries[team].name} فازت بـ ${g.sideReward} ${g.sideReward===1?'أرض':'أراضٍ'}`}else{g.sideAttempts.push(team);g.note=`إجابة ${g.countries[team].name} خاطئة — الفرصة لبقية الدول`}return json(res,200,publicState(g))}
- if(a==='collectSideReward'&&g.phase==='sideSuccess'){g.phase='sideChoose';g.note=`${g.countries[g.sideWinner].name}: اختاروا ${g.sideReward} ${g.sideReward===1?'أرض':'أراضٍ'} محايدة`;return json(res,200,publicState(g))}
- if(a==='nextSideHint'&&g.phase==='sideMission'){if(g.sideHint<2){g.sideHint++;g.sideAttempts=[];g.note=`التلميح ${g.sideHint+1} — الجائزة ${3-g.sideHint} ${3-g.sideHint===1?'أرض':'أراضٍ'}`}else{g.phase='sideReveal';g.note='لم تتوصل أي دولة إلى الإجابة'}return json(res,200,publicState(g))}
- if(a==='finishSideReveal'&&g.phase==='sideReveal'){next(g);return json(res,200,publicState(g))}
- if(a==='target'&&g.phase==='sideChoose'){let i=+b.index;if(g.lands[i].owner!==null)return json(res,400,{error:'المهمة الجانبية تختار أرضًا محايدة فقط'});if(g.sidePicks.includes(i))return json(res,400,{error:'اختر أرضًا أخرى'});g.sidePicks.push(i);g.targets=[...g.sidePicks];let needed=Math.min(g.sideReward,g.lands.filter(l=>l.owner===null).length);if(g.sidePicks.length>=needed){let notes=[];for(const j of g.sidePicks){g.lands[j].owner=g.sideWinner;let bonus=revealBonus(g,j,g.sideWinner);if(bonus)notes.push(bonus)}g.pendingWinner=decideWinner(g,g.sideWinner);g.phase='mapResult';g.mapResultReason='side';g.note=`حصلت ${g.countries[g.sideWinner].name} على ${g.sidePicks.length} ${g.sidePicks.length===1?'أرض':'أراضٍ'}${notes.length?' — '+notes.join(' و '):''}`}return json(res,200,publicState(g))}
- if(a==='confirmPlayer'&&g.phase==='draw'){g.phase='countdown';g.note=g.attack?`استعدوا لمواجهة ${g.countries[g.defender].name}`:'تم اختيار اللاعب والأرض';return json(res,200,publicState(g))}
- if(a==='armDouble'&&g.phase==='choose'&&!g.targets.length){let c=g.countries[g.turn];if(!c.helps.double)return json(res,400,{error:'لا تملك ميزة دبلها'});c.helps.double--;g.double=true;g.note='دبلها مفعّلة';return json(res,200,publicState(g))}
- if(a==='target'&&g.phase==='choose'){
-  let i=+b.index,l=g.lands[i],own=g.lands.map((x,j)=>x.owner===g.turn?j:-1).filter(j=>j>=0);if(l.owner===g.turn)return json(res,400,{error:'هذه الأرض ملككم'});
-  if(g.double&&g.targets.length===1){if(l.owner!==null||!adj(g.targets[0],i))return json(res,400,{error:'الأرض الثانية يجب أن تكون محايدة ومجاورة للأولى'});g.targets.push(i);let bonus=revealBonus(g,i);g.phase='draw';g.note=bonus||'تم اختيار الأرضين';return json(res,200,publicState(g))}
-  if(!own.some(j=>adj(j,i)))return json(res,400,{error:'اختر أرضًا ملاصقة لإحدى أراضيكم'});
-  if(l.owner!==null&&l.owner!==g.turn){if(g.double)return json(res,400,{error:'لا تستخدم دبلها عند مهاجمة الخصم'});g.targets=[i];g.attack=true;g.defender=l.owner;g.phase='draw';g.note=`مواجهة أسرع إجابة ضد ${g.countries[g.defender].name}`;return json(res,200,publicState(g))}
-  g.targets=[i];let bonus=revealBonus(g,i);if(g.double)g.note=(bonus?bonus+' — ':'')+'اختر الأرض الثانية';else{g.phase='draw';g.note=bonus||'تم اختيار الأرض'}return json(res,200,publicState(g));
- }
- if(a==='start'&&g.phase==='countdown'){let land=g.lands[g.targets[0]],q=pick(g,land.category,land.difficulty);if(!q)return json(res,409,{error:'انتهت الأسئلة الجديدة في هذا القسم'});g.question=q;g.used.push(q.id);g.phase=g.attack?'duel':'question';g.endsAt=Date.now()+(g.attack?20000:30000);g.startedAt=Date.now();g.note=g.attack?'أسرع إجابة — الحكم يحدد من أجاب أولًا':'أجيبوا خلال 30 ثانية';return json(res,200,publicState(g))}
- if(a==='helper'&&g.phase==='question'){let c=g.countries[g.turn],h=b.helper;if(!c.helps[h])return json(res,400,{error:'لا تملكون هذه الميزة'});c.helps[h]--;if(h==='hint')g.hint=String(g.question.answer).trim().charAt(0);if(h==='twoAnswers')g.twoAnswers=true;if(h==='consult')g.note='المشاورة مسموحة';return json(res,200,publicState(g))}
- if(a==='submit'&&g.phase==='question'){let ok=correct(b.text,g.question.answer)||(g.twoAnswers&&correct(b.text2,g.question.answer));if(ok){g.lastResult={id:Date.now(),correct:true,final:true,answer:g.question.answer};for(const i of g.targets)g.lands[i].owner=g.turn;record(g,g.turn,g.player,g.startedAt);afterCapture(g)}else if(g.countries.length===2){g.lastResult={id:Date.now(),correct:false,final:false,answer:g.question.answer};g.stealTeam=(g.turn+1)%g.countries.length;g.phase='steal';g.hint=null;g.twoAnswers=false;g.endsAt=Date.now()+30000;g.startedAt=Date.now();g.note=`انتقل السؤال إلى ${g.countries[g.stealTeam].name}، والمشاورة مسموحة`}else{g.lastResult={id:Date.now(),correct:false,final:true,answer:g.question.answer};finishRound(g)}return json(res,200,publicState(g))}
- if(a==='steal'&&g.phase==='steal'){let ok=correct(b.text,g.question.answer);g.lastResult={id:Date.now(),correct:ok,final:true,answer:g.question.answer};if(ok){let team=g.stealTeam;g.lands[g.targets[0]].owner=team;g.pendingWinner=decideWinner(g,team);g.phase='mapResult';g.mapResultReason='round';g.note='تم تحديث الخريطة'}else finishRound(g);return json(res,200,publicState(g))}
- if(a==='revealAnswer'&&g.phase==='duel'){g.answerShown=true;return json(res,200,publicState(g))}
- if(a==='duelResult'&&g.phase==='duel'){let who=b.team===null?null:+b.team;if(who===g.turn){g.lands[g.targets[0]].owner=g.turn;record(g,g.turn,g.player,g.startedAt);g.lastResult={id:Date.now(),correct:true,final:true,answer:g.question.answer};afterCapture(g)}else{let defended=who===g.defender,detail=defended?`نجحت ${g.countries[g.defender].name} في صد الهجوم وبقيت الأرض لها`:'لم يجب أحد، وبقيت الأرض مع المدافع';g.lastResult={id:Date.now(),type:'attackFailed',correct:false,final:false,answer:g.question.answer,detail};g.phase='mapResult';g.mapResultReason='round';g.note='فشل الهجوم — '+detail}return json(res,200,publicState(g))}
- if(a==='continue'&&g.phase==='mapResult'){if(g.pendingWinner!==null){g.winner=g.pendingWinner;g.bestPlayer=winnerInfo(g);g.phase='finished'}else if(g.mapResultReason==='side')next(g);else finishRound(g);return json(res,200,publicState(g))}
- return json(res,400,{error:'طلب غير صحيح'});
+ try{
+  const value=JSON.parse(raw||'{}');
+  if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();
+  return value;
+ }catch{throw new GameRuleError('تعذر قراءة الطلب')}
 }
-const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.png':'image/png','.svg':'image/svg+xml'};
-http.createServer(async(req,res)=>{try{let u=new URL(req.url,'http://x');if(u.pathname.startsWith('/api/'))return await api(req,res,u);let f=u.pathname==='/'?'index.html':u.pathname.slice(1),d=await readFile(join(root,f));res.writeHead(200,{'content-type':mime[extname(f)]||'application/octet-stream'});res.end(d)}catch(e){json(res,500,{error:e.message})}}).listen(process.env.PORT||3000);
+
+export function createServer(){
+ const rooms=new Map();
+ return http.createServer(async(req,res)=>{
+  try{
+   const url=new URL(req.url,'http://localhost');
+   if(req.method==='POST'&&url.pathname==='/api/create'){
+    const body=await readBody(req);
+    let room;
+    do{room=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(room));
+    const token=randomUUID();
+    const game=createMatch(body,room);
+    rooms.set(room,{token,game});
+    return json(res,200,{room,token,state:publicState(game)});
+   }
+   const parts=url.pathname.match(/^\/api\/([A-Z0-9]+)\/(state|action)$/);
+   if(parts){
+    const [,room,route]=parts;
+    const record=rooms.get(room);
+    if(!record)return json(res,404,{error:'الغرفة غير موجودة'});
+    if(req.method==='GET'&&route==='state')return json(res,200,publicState(record.game));
+    if(req.method==='POST'&&route==='action'){
+     if(req.headers['x-host-token']!==record.token)return json(res,403,{error:'التحكم متاح للحكم'});
+     applyAction(record.game,await readBody(req));
+     return json(res,200,publicState(record.game));
+    }
+    return json(res,405,{error:'طريقة الطلب غير متاحة'});
+   }
+   const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
+   if(!publicFiles.has(name))return json(res,404,{error:'الصفحة غير موجودة'});
+   const data=await readFile(new URL(name,import.meta.url));
+   res.writeHead(200,{'content-type':mime[extname(name)],'cache-control':'no-cache'});
+   res.end(data);
+  }catch(error){
+   if(error instanceof GameRuleError)return json(res,error.status,{error:error.message});
+   console.error(error);
+   json(res,500,{error:'تعذر إكمال الطلب'});
+  }
+ });
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const server=createServer();
+ server.listen(Number(process.env.PORT??3000),()=>console.log(`ممالك المعرفة http://localhost:${server.address().port}`));
+}
