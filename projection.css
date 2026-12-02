@@ -74,7 +74,10 @@ button:disabled { cursor:default; }
  display:block; width:calc(100% - 1rem); height:100vh; height:100svh; margin:0 auto;
  min-height:0; padding:.45rem 0; background:transparent;
 }
-.map-session { display:grid; grid-template-rows:auto minmax(0,1fr); gap:.4rem; height:100%; }
+.map-session {
+ display:grid; grid-template:auto minmax(0,1fr)/minmax(0,1fr);
+ gap:.4rem; width:100%; height:100%;
+}
 .map-rail {
  min-width:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(12rem,25rem);
  align-items:center; gap:.45rem;
@@ -222,6 +225,14 @@ body:has(#app>.map-only) .sound-toggle { inset:.45rem auto auto .5rem; padding:.
  .board .land small { display:none; }
  .side-team-card { padding:.38rem; }
  .setup-team-fields,.setup-options { grid-template-columns:minmax(0,1fr); }
+}
+@media(orientation:landscape){
+ .map-only .board {
+  width:100%; height:100%; aspect-ratio:auto; background-size:cover;
+ }
+ .board .map { inset:clamp(5px,1.5vmin,20px); }
+ .board .land-number { font-size:clamp(.6rem,min(1.5vw,2.4vh),1.55rem); }
+ .board .land small { font-size:clamp(.46rem,min(1.05vw,1.9vh),1.1rem); }
 }
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; }
