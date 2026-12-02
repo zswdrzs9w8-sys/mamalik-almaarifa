@@ -1,4 +1,4 @@
-import {esc,landCount,mapScreen} from './ui.js?v=2';
+import {esc,landCount,mapScreen} from './ui.js?v=3';
 
 const root=document.querySelector('#app');
 const room=new URLSearchParams(location.search).get('room')?.trim().toUpperCase();

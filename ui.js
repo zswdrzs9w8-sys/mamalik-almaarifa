@@ -4,10 +4,10 @@ export const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({
 export const landCount=(state,team)=>state.lands.filter(land=>land.owner===team).length;
 export const landLabel=count=>count===1?'أرض واحدة':count===2?'أرضان':`${count} أراضٍ`;
 
-export function kingdomHeader(state,showEmblems=true){
- return `<header class="topbar"><span class="logo">${showEmblems?'♜ ':''}ممالك المعرفة</span>
+export function kingdomHeader(state){
+ return `<header class="topbar"><span class="logo">ممالك المعرفة</span>
   <div class="score">${state.countries.map((team,i)=>`<div class="nation ${i===state.turn?'nation-active':''}" style="--nation:${team.color};border-color:${team.color}">
-   ${showEmblems?`<span class="mini-emblem" aria-hidden="true">${team.emblem}</span>`:'<span class="nation-swatch" aria-hidden="true"></span>'}<b>${esc(team.name)}</b><span>${landCount(state,i)}</span>
+   <span class="nation-swatch" aria-hidden="true"></span><b>${esc(team.name)}</b><span>${landCount(state,i)}</span>
   </div>`).join('')}</div>
  </header>`;
 }
@@ -33,8 +33,8 @@ function board(state,interactive){
 export function mapScreen(state,instructions,{interactive=false,result=false}={}){
  return `<section class="map-only${result?' map-result':''}">
   <div class="map-session">
-   <div class="map-rail">${kingdomHeader(state,false)}${instructions}</div>
-   ${board(state,interactive)}
+   <div class="map-rail">${instructions}${kingdomHeader(state)}</div>
+   <div class="map-stage">${board(state,interactive)}</div>
   </div>
  </section>`;
 }
