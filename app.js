@@ -1,4 +1,4 @@
-import {board,esc,kingdomHeader,landCount,landLabel} from './ui.js';
+import {esc,kingdomHeader,landCount,landLabel,mapScreen} from './ui.js?v=2';
 import {bindSound,playSound} from './sound.js';
 
 const A=document.querySelector('#app');
@@ -14,7 +14,7 @@ const now=()=>Date.now()+offset;
 const slides=[
  ['هدف المباراة','تتنافس مملكتان إلى أربع ممالك على خريطة من 25 أرضًا. تبدأ كل مملكة بأرض واحدة.'],
  ['قرعة البداية','تحدد القرعة المملكة التي تبدأ. تُحسب جولة كاملة بعد أن يمر الدور على الممالك كلها.'],
- ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها وشعارها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
+ ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
  ['الأرض ثم اللاعب','اختر الأرض، ثم انتظر توقف سحب اللاعب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ، وللاعب 30 ثانية للإجابة. الحكم يكتب الإجابة من جهاز العرض.'],
  ['مزايا الأراضي','عند اختيار أرض تخفي ميزة، تظهر الميزة المكتشفة. يبدأ الجميع بمخزون فارغ. يمكن للاعب التشاور فقط إذا فعّل مساعدة المشاورة، أو عند انتقال السؤال إلى مملكته في مباراة المملكتين.'],
  ['دبلها','إذا كان لدى المملكة «دبلها» من دور سابق، تظهر الفرصة بعد سحب اللاعب لأرض محايدة. اختاروا أرضًا محايدة ثانية ملاصقة للأولى. الإجابة الصحيحة تمنحكم الأرضين.'],
@@ -48,7 +48,7 @@ function home(){
 }
 function slideVisual(i){
  if(i===2)return `<figure class="rule-visual map-preview"><img src="world-map-v2.png" alt="خريطة بطبيعة صحراوية وجبال وثلج">
-  <div class="tutorial-grid" aria-hidden="true">${Array.from({length:25},(_,n)=>`<i class="${n===14?'east':n===10?'west':n===2?'north':n===22?'south':''}">${n===14||n===10||n===2||n===22?'♜':''}</i>`).join('')}</div>
+  <div class="tutorial-grid" aria-hidden="true">${Array.from({length:25},(_,n)=>`<i class="${n===14?'east':n===10?'west':n===2?'north':n===22?'south':''}"></i>`).join('')}</div>
   <figcaption>تبدأ الممالك من منتصف أطراف الخريطة.</figcaption></figure>`;
  if(i===4||i===5)return '<div class="rule-visual helper-preview"><div>💡<b>غششني</b><small>أول حرف</small></div><div>✌<b>إجابتين</b><small>محاولتان</small></div><div>💬<b>المشاورة</b><small>نقاش المجموعة</small></div><div>×2<b>دبلها</b><small>أرضان</small></div></div>';
  if(i===6||i===7)return '<div class="rule-visual duel-preview"><span class="duel-team">المهاجم</span><strong>⚔ أسرع إجابة</strong><span class="duel-team">المدافع</span></div>';
@@ -233,17 +233,15 @@ function mapTurn(){
  const reward=side?Math.min(state.sideReward,state.lands.filter(land=>land.owner===null).length):0;
  const title=side?'اختيار أراضي الجائزة':state.phase==='choose'?'اختيار الأرض':state.double?'دبلها':'قبل السؤال';
  const instructions=side?`اختاروا ${landLabel(reward)} من الأراضي المحايدة (${state.sidePicks.length}/${reward})`:state.note;
- A.innerHTML=`<section class="map-only">${kingdomHeader(state)}<div class="map-session">
-  <section class="map-instructions" style="--turn:${team.color}">
-   <span class="kingdom-emblem" aria-hidden="true">${team.emblem}</span><small>${side?'المملكة الفائزة بالمهمة':`الدور الآن · الجولة ${state.round+1}`}</small>
+ A.innerHTML=mapScreen(state,`<section class="map-instructions" style="--turn:${team.color}">
+   <small>${side?'المملكة الفائزة بالمهمة':`الدور الآن · الجولة ${state.round+1}`}</small>
    <h1>${esc(team.name)}</h1><h2>${title}</h2><p>${esc(instructions)}</p>
    ${!side&&targetNames?`<p class="selected-land-note">الأراضي المحددة ${targetNames}</p>`:''}
    ${after?`<div class="map-actions">${state.doubleAvailable&&!state.double?'<button class="draw-double" id="armDouble">استخدم دبلها</button>':''}
    <button class="primary" id="confirmTargets">التالي</button></div>`:''}
    ${state.phase==='choose'?'<p class="map-key"><span>□ أرض محايدة متاحة</span><span>⚔ أرض خصم يمكن مهاجمتها</span></p>':''}
    ${bonuses()}
-  </section>${board(state,!after)}
- </div></section>`;
+  </section>`,{interactive:!after});
  bindLands();
  if(qs('#armDouble'))qs('#armDouble').onclick=()=>act('armDouble');
  if(qs('#confirmTargets'))qs('#confirmTargets').onclick=()=>act('confirmTargets');
@@ -353,7 +351,7 @@ function sideReveal(){
  qs('#finishSide').onclick=()=>act('finishSideReveal');
 }
 function mapResult(){
- A.innerHTML=`<section class="map-only map-result">${kingdomHeader(state)}<div class="map-session"><section class="map-instructions"><h1>${esc(state.note)}</h1>${bonuses()}</section>${board(state)}</div></section>`;
+ A.innerHTML=mapScreen(state,`<section class="map-instructions"><h1>${esc(state.note)}</h1>${bonuses()}</section>`,{result:true});
  delay=setTimeout(()=>timedAction('continue'),Math.max(5000,state.mapUntil-now()+45));
 }
 function victory(){
