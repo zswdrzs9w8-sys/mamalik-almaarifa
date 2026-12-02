@@ -28,15 +28,16 @@ for(const [given,answer] of [['1','جبل أحد'],['11 نقطة','نقطة وا
 }
 
 const groups=Array.from({length:4},(_,i)=>({name:`مملكة ${i+1}`,players:[`أول ${i}`,`ثاني ${i}`]}));
-function match(count,settings={}){
- const game=createMatch({countries:groups.slice(0,count),settings:{difficulty:'easy',sideInterval:0,...settings}},'TEST');
+function match(count,settings={},single=false){
+ const countries=groups.slice(0,count).map(group=>single?{...group,players:group.players.slice(0,1)}:group);
+ const game=createMatch({countries,settings:{difficulty:'easy',sideInterval:0,...settings}},'TEST');
+ game.lands.forEach(land=>delete land.bonus);
  const run=(action,details={},now=1000)=>applyAction(game,{action,...details},now);
  const land=()=>publicState(game).availableTargets.find(i=>game.lands[i].owner===null);
  const pick=(index=land(),now=1000)=>run('target',{index},now);
  const question=(time=1000)=>{
   pick(undefined,time);
   run('confirmPlayer',{},time);
-  if(game.phase==='afterDraw')run('confirmTargets',{},time);
   run('start',{},time+5000);
  };
  return {game,run,land,pick,question};
@@ -48,7 +49,6 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  for(const [i,position] of positions.entries())assert.equal(game.lands[position].owner,i);
  assert(game.lands.every((land,i)=>land.owner===null||positions[land.owner]===i));
  assert.equal(publicState(game).lands.filter(land=>'bonus' in land).length,0);
- assert(game.countries.every(team=>Object.values(team.helps).every(value=>value===0)));
  run('begin');
  assert.equal(game.phase,'choose');
  assert.equal(game.player,null);
@@ -96,49 +96,74 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  assert.equal(game.bestPlayer,undefined);
  assert(game.countries[receiver].stats.every(player=>!player.correct));
 }
-{
- const {game,run,land,pick}=match(3);
+for(const bonus of ['hint','twoAnswers','consult']){
+ const {game,run,land,pick}=match(3,{},true);
  run('begin');
- const chosen=land(),first=game.turn;
- game.lands[chosen].bonus='double';
+ const chosen=land();
+ game.lands[chosen].bonus=bonus;
  assert(!('bonus' in publicState(game).lands[chosen]));
  pick(chosen);
- assert.equal(game.countries[first].helps.double,1);
- assert.match(game.bonusMessages[0],/دبلها/);
- assert.equal(game.doubleAvailable,false);
- run('confirmPlayer');
  assert.equal(game.phase,'countdown');
-}
-{
- const {game,run,land,pick}=match(3);
- run('begin');
- const team=game.countries[game.turn];
- team.helps.double=1;
- const first=publicState(game).availableTargets.find(i=>game.lands[i].owner===null&&game.lands.some((l,j)=>l.owner===null&&adjacent(i,j)));
- const second=game.lands.findIndex((l,i)=>l.owner===null&&adjacent(first,i));
- reject(()=>run('armDouble'),/غير متاح/);
- pick(first);
- assert.equal(game.phase,'draw');
- run('confirmPlayer');
- assert.equal(game.phase,'afterDraw');
- const before=team.helps.double;
- run('armDouble');
- assert.equal(game.phase,'doubleChoose');
- assert.equal(team.helps.double,before-1);
- reject(()=>pick(first),/ملاصقة/);
- pick(second);
- assert.deepEqual(game.targets,[first,second]);
- run('confirmTargets',{},1000);
+ assert.equal(game.player,0);
+ assert.equal(game.endsAt,6000);
+ assert.equal(game.lands[chosen].bonusRevealed,true);
+ assert(game.bonusMessages.length);
+ const prepared=game.nextQuestion;
+ if(bonus==='hint'){
+  assert.equal(game.hint,prepared.answer.trim()[0]);
+  assert.equal(game.used.length,1);
+  assert(!('nextQuestion' in publicState(game)));
+ }else if(bonus==='twoAnswers')assert.equal(game.twoAnswers,true);
+ else assert.equal(game.consulting,true);
+ reject(()=>run('confirmPlayer'),/غير متاح/);
  run('start',{},6000);
- team.helps.hint=team.helps.consult=team.helps.twoAnswers=1;
- for(const helper of ['hint','consult','twoAnswers'])run('helper',{helper},6100);
- assert(game.hint&&game.consulting&&game.twoAnswers);
- run('submit',{text:'خطأ',text2:game.question.answer},7000);
- assert([first,second].every(i=>game.lands[i].owner===game.turn));
+ if(prepared)assert.equal(game.question.id,prepared.id);
+ assert.equal(game.used.length,1);
+ reject(()=>run('helper',{helper:bonus},6500),/غير متاح/);
+ const payload=bonus==='twoAnswers'?{text:'خطأ',text2:game.question.answer}:{text:game.question.answer};
+ run('submit',payload,7000);
+ assert.equal(game.lastResult.correct,true);
  assert.equal(game.mapUntil,14000);
  reject(()=>run('continue',{},13999),/الخريطة معروضة/);
  run('continue',{},14000);
  assert.equal(game.phase,'choose');
+ assert.equal(game.hint,null);
+ assert.equal(game.twoAnswers,false);
+ assert.equal(game.consulting,false);
+}
+{
+ const {game,run,pick}=match(3);
+ run('begin');
+ const first=publicState(game).availableTargets.find(i=>game.lands[i].owner===null&&game.lands.some((l,j)=>l.owner===null&&adjacent(i,j)));
+ const second=game.lands.findIndex((l,i)=>l.owner===null&&adjacent(first,i));
+ game.lands[first].bonus='double';
+ game.lands[second].bonus='hint';
+ pick(first);
+ assert.equal(game.phase,'doubleChoose');
+ assert.equal(game.player,null);
+ assert.match(game.bonusMessages[0],/دبلها/);
+ reject(()=>run('armDouble'),/غير متاح/);
+ reject(()=>pick(first),/ملاصقة/);
+ pick(second);
+ assert.deepEqual(game.targets,[first,second]);
+ assert.equal(game.phase,'draw');
+ assert.equal(game.hint,game.nextQuestion.answer.trim()[0]);
+ run('confirmPlayer',{},1000);
+ run('start',{},6000);
+ run('submit',{text:game.question.answer},7000);
+ assert([first,second].every(i=>game.lands[i].owner===game.turn));
+}
+{
+ const {game,run,land,pick}=match(3,{},true);
+ run('begin');
+ const first=land();
+ const other=(game.turn+1)%3;
+ game.lands.forEach((tile,i)=>{if(adjacent(first,i)&&tile.owner===null)tile.owner=other});
+ game.lands[first].bonus='double';
+ pick(first);
+ assert.equal(game.phase,'countdown');
+ assert.deepEqual(game.targets,[first]);
+ assert.match(game.bonusMessages.at(-1),/لا توجد أرض محايدة ملاصقة/);
 }
 for(const outcome of ['attack','defend','nobody']){
  const {game,run,pick}=match(3);
@@ -188,8 +213,11 @@ for(const [interval,clue] of [[2,0],[3,1],[2,2],[0,null]]){
  assert.equal(game.sideReward,3-clue);
  run('collectSideReward');
  reject(()=>pick(game.lands.findIndex(l=>l.owner===1)),/محايدة/);
+ game.lands.find(l=>l.owner===null).bonus='hint';
  for(let i=0;i<3-clue;i++)pick(game.lands.findIndex((l,j)=>l.owner===null&&!game.sidePicks.includes(j)));
  assert.equal(game.lands.filter(l=>l.owner===0).length,4-clue);
+ assert.deepEqual(game.bonusMessages,[]);
+ assert.equal(game.hint,null);
  assert.equal(game.phase,'mapResult');
 }
 {

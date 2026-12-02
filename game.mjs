@@ -4,7 +4,6 @@ import {SIDE_MISSIONS} from './side-missions.mjs';
 import {correctAnswer} from './answers.mjs';
 
 const colors=['#187fa0','#b83c4b','#258b58','#d79b25','#7145a5','#d4662f'];
-const emblems=['♜','♞','♛','⚔','🛡','◆','✦','☀'];
 const levels=['easy','medium','hard'];
 const categories=[...new Set(QUESTIONS.map(question=>question.category))];
 const questionIds=new Set(QUESTIONS.map(question=>question.id));
@@ -49,13 +48,11 @@ export function createMatch(body,room){
   return {
    name:clean(country.name,36)||`المملكة ${i+1}`,
    color:colors.includes(country.color)?country.color:colors[i],
-   emblem:emblems.includes(country.emblem)?country.emblem:emblems[i],
-   players,helps:{consult:0,hint:0,twoAnswers:0,double:0},bag:[],
+   players,bag:[],
    stats:players.map(()=>({correct:0,totalMs:0}))
   };
  });
  requireRule(new Set(countries.map(country=>country.color)).size===countries.length,'اختر لونًا مختلفًا لكل مملكة');
- requireRule(new Set(countries.map(country=>country.emblem)).size===countries.length,'اختر شعارًا مختلفًا لكل مملكة');
  const starts=startCells[countries.length];
  const lands=Array.from({length:gridSize},(_,i)=>({
   owner:starts.includes(i)?starts.indexOf(i):null,
@@ -77,7 +74,7 @@ export function createMatch(body,room){
 
 function prepareTurn(g,skipped=[]){
  Object.assign(g,{
-  phase:'choose',player:null,question:null,targets:[],double:false,doubleAvailable:false,attack:false,
+  phase:'choose',player:null,question:null,nextQuestion:null,targets:[],attack:false,
   defender:null,stealTeam:null,hint:null,twoAnswers:false,consulting:false,answerShown:false,bonusMessages:[],
   note:[...skipped.map(name=>`تخطّت ${name} دورها لأنها بلا أراضٍ.`),'اختر أرضًا محايدة أو أرض خصم ملاصقة.'].join(' ')
  });
@@ -93,19 +90,33 @@ function finishTurn(g,skipped=[]){
  if(cycleComplete&&g.settings.sideInterval&&g.round%g.settings.sideInterval===0&&neutralCount(g)&&startSide(g))return;
  moveNext(g,skipped);
 }
-function drawPlayer(g){
+function selectPlayer(g,now){
  const team=g.countries[g.turn];
+ if(team.players.length===1){
+  g.player=0;
+  countdown(g,now);
+  return;
+ }
  if(!team.bag.length)team.bag=shuffle(team.players.map((_,i)=>i));
  g.player=team.bag.pop();
  g.phase='draw';
 }
 
-function revealBonus(g,index,team=g.turn){
+function revealBonus(g,index){
  const land=g.lands[index];
- if(!land.bonus||land.bonusRevealed)return;
+ if(!land.bonus||land.bonusRevealed)return null;
  land.bonusRevealed=true;
- g.countries[team].helps[land.bonus]++;
- g.bonusMessages.push(`اكتشفت ${g.countries[team].name} «${helpNames[land.bonus]}» في الأرض ${index+1}`);
+ g.bonusMessages.push(`اكتشفت ${g.countries[g.turn].name} «${helpNames[land.bonus]}» في الأرض ${index+1}`);
+ return land.bonus;
+}
+
+function activateBonus(g,bonus){
+ if(bonus==='hint'){
+  const question=prepareQuestion(g);
+  if(question)g.hint=question.answer.trim()[0];
+ }
+ if(bonus==='twoAnswers')g.twoAnswers=true;
+ if(bonus==='consult')g.consulting=true;
 }
 function availableTargets(g){
  if(g.phase==='sideChoose')return g.lands.flatMap((land,i)=>land.owner===null&&!g.sidePicks.includes(i)?[i]:[]);
@@ -127,6 +138,14 @@ function pickQuestion(g){
  if(!choices.length)return null;
  return choices[randomInt(choices.length)];
 }
+function prepareQuestion(g){
+ if(g.nextQuestion)return g.nextQuestion;
+ const question=pickQuestion(g);
+ if(!question)return null;
+ g.nextQuestion=question;
+ g.used.push(question.id);
+ return question;
+}
 function countdown(g,now){
  g.phase='countdown';
  g.endsAt=now+5000;
@@ -134,18 +153,18 @@ function countdown(g,now){
 }
 function beginQuestion(g,now){
  requireRule(now>=g.endsAt,'انتظر اكتمال العد التمهيدي',409);
- const question=pickQuestion(g);
+ const question=prepareQuestion(g);
  if(!question){
   g.phase='questionsExhausted';
   g.note='نفدت أسئلة هذا الإعداد في المباراة. يمكن إنهاؤها وعرض الأراضي الحالية.';
   return;
  }
  g.question=question;
- g.used.push(question.id);
+ g.nextQuestion=null;
  g.phase=g.attack?'duel':'question';
  g.startedAt=now;
  g.endsAt=now+(g.attack?20_000:answerTime);
- g.note=g.attack?'يستمع الحكم للإجابات ويحدد المملكة الأسرع':'يجيب اللاعب المختار. يمكن المشاورة باستخدام المساعدة.';
+ g.note=g.attack?'يستمع الحكم للإجابات ويحدد المملكة الأسرع':g.consulting?'المشاورة مسموحة لهذا السؤال.':'يسجّل الحكم إجابة اللاعب.';
 }
 
 export function decideWinner(g,preferred=null){
@@ -252,25 +271,34 @@ function target(g,input,now){
   g.sidePicks.push(index);g.targets=[...g.sidePicks];
   if(g.sidePicks.length>=Math.min(g.sideReward,neutralCount(g))){
    g.bonusMessages=[];
-   for(const picked of g.sidePicks){g.lands[picked].owner=g.sideWinner;revealBonus(g,picked,g.sideWinner)}
+   for(const picked of g.sidePicks)g.lands[picked].owner=g.sideWinner;
    showMap(g,now,g.sideWinner,'side',`حصلت ${g.countries[g.sideWinner].name} على ${g.sidePicks.length} أرض`);
   }
  }else if(g.phase==='doubleChoose'){
   requireRule(valid,'الأرض الثانية يجب أن تكون محايدة وملاصقة للأولى');
   g.targets.push(index);
-  revealBonus(g,index);
-  g.phase='afterDraw';
-  g.note='تم اختيار الأرضين لدبلها';
+  const bonus=revealBonus(g,index);
+  if(bonus==='double'){
+   g.bonusMessages.push('دبلها تشمل أرضين في هذا الدور.');
+  }else activateBonus(g,bonus);
+  g.note='تم اختيار الأرضين';
+  selectPlayer(g,now);
  }else{
   requireRule(valid,'اختر أرضًا ملاصقة لإحدى أراضيكم');
   g.targets=[index];
   g.attack=land.owner!==null;
   g.defender=land.owner;
-  g.doubleAvailable=!g.attack&&g.countries[g.turn].helps.double>0&&
-   g.lands.some((candidate,i)=>candidate.owner===null&&adjacent(index,i));
-  if(!g.attack)revealBonus(g,index);
+  const bonus=g.attack?null:revealBonus(g,index);
+  if(bonus==='double'){
+   g.phase='doubleChoose';
+   if(availableTargets(g).length){
+    g.note='دبلها مفعّلة. اختر أرضًا محايدة ملاصقة للأولى.';
+    return;
+   }
+   g.bonusMessages.push('لا توجد أرض محايدة ملاصقة لاستخدام دبلها في هذا الدور.');
+  }else activateBonus(g,bonus);
   g.note=g.attack?`مواجهة أسرع إجابة ضد ${g.countries[g.defender].name}`:'تم اختيار الأرض';
-  drawPlayer(g);
+  selectPlayer(g,now);
  }
 }
 
@@ -278,30 +306,9 @@ export function applyAction(g,body,now=Date.now()){
  const phase=g.phase, action=body.action;
  if(action==='begin'&&phase==='lottery'){prepareTurn(g);return}
  if(action==='target'&&['choose','doubleChoose','sideChoose'].includes(phase)){target(g,body,now);return}
- if(action==='confirmPlayer'&&phase==='draw'){
-  if(g.doubleAvailable){g.phase='afterDraw';g.note='يمكن تفعيل دبلها لاختيار أرض ثانية ملاصقة'}
-  else countdown(g,now);
-  return;
- }
- if(action==='armDouble'&&phase==='afterDraw'&&!g.double){
-  requireRule(g.doubleAvailable&&g.countries[g.turn].helps.double>0,'لا تتوفر دبلها لهذا الدور');
-  g.countries[g.turn].helps.double--;
-  g.double=true;g.phase='doubleChoose';g.note='دبلها مفعّلة. اختر أرضًا محايدة ملاصقة للأولى.';
-  return;
- }
- if(action==='confirmTargets'&&phase==='afterDraw'){countdown(g,now);return}
+ if(action==='confirmPlayer'&&phase==='draw'){countdown(g,now);return}
  if(action==='start'&&phase==='countdown'){beginQuestion(g,now);return}
  if(action==='endExhausted'&&phase==='questionsExhausted'){finish(g,null);return}
- if(action==='helper'&&phase==='question'){
-  requireRule(now<g.endsAt,'انتهى وقت الإجابة',409);
-  const property={hint:'hint',twoAnswers:'twoAnswers',consult:'consulting'}[body.helper];
-  const inventory=g.countries[g.turn].helps;
-  requireRule(property&&Object.hasOwn(inventory,body.helper)&&inventory[body.helper]&&!g[property],'هذه المساعدة غير متاحة');
-  inventory[body.helper]--;
-  g[property]=body.helper==='hint'?g.question.answer.trim()[0]:true;
-  if(body.helper==='consult')g.note='المشاورة مسموحة لهذا السؤال';
-  return;
- }
  if((action==='submit'&&phase==='question')||(action==='steal'&&phase==='steal')){answerQuestion(g,body,now);return}
  if(action==='revealAnswer'&&phase==='duel'){g.answerShown=true;return}
  if(action==='duelResult'&&phase==='duel'){duelResult(g,body,now);return}
@@ -326,7 +333,7 @@ export function applyAction(g,body,now=Date.now()){
 }
 
 export function publicState(g,now=Date.now()){
- const {excluded,usedSideMissions,resultId,...state}=g;
+ const {excluded,usedSideMissions,resultId,nextQuestion,...state}=g;
  const question=g.question?{text:g.question.text,
   ...(g.phase==='duel'&&g.answerShown?{answer:g.question.answer}:{})}:null;
  const showSideAnswer=['sideSuccess','sideReveal','sideChoose'].includes(g.phase);
