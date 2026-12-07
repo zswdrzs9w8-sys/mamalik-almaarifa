@@ -194,31 +194,50 @@ function showMap(g,now,team,source,note){
  g.note=note;
  g.mapUntil=Math.max(now,g.lastResult?.until||0)+5000;
 }
-function answerQuestion(g,body,now){
- const q=g.question, steal=g.phase==='steal';
- requireRule(!steal||now>=g.startedAt,'انتظر انتقال السؤال إلى المملكة الأخرى',409);
- const ok=now<g.endsAt&&(correctAnswer(body.text,q.answer,q.aliases)||(!steal&&g.twoAnswers&&correctAnswer(body.text2,q.answer,q.aliases)));
- if(ok){
+function settleQuestion(g,now,{correct=false,timedOut=false,submittedAt=now}={}){
+ const steal=g.phase==='steal';
+ const incorrect=timedOut?{correct:false,type:'timeout'}:{correct:false};
+ if(correct){
   const team=steal?g.stealTeam:g.turn;
   for(const index of steal?g.targets.slice(0,1):g.targets)g.lands[index].owner=team;
   if(!steal){
    const stats=g.countries[team].stats[g.player];
    stats.correct++;
-   stats.totalMs+=Math.max(0,now-g.startedAt);
+   stats.totalMs+=Math.max(0,submittedAt-g.startedAt);
   }
   result(g,now,{correct:true,final:true},eventDuration.correct);
   showMap(g,now,team,'round','تم تحديث الخريطة');
  }else if(!steal&&g.countries.length===2){
-  result(g,now,{correct:false,final:false},eventDuration.steal);
+  result(g,now,{...incorrect,final:false},eventDuration.steal);
   g.phase='steal';g.stealTeam=nextTeam(g);g.hint=null;g.twoAnswers=false;
   g.startedAt=now+eventDuration.steal;g.endsAt=g.startedAt+answerTime;
   g.note=`انتقل السؤال إلى ${g.countries[g.stealTeam].name}، والمشاورة مسموحة.`;
  }else{
-  result(g,now,{correct:false,final:true,answer:q.answer},eventDuration.wrong);
+  result(g,now,{...incorrect,final:true,answer:g.question.answer},eventDuration.wrong);
   finishTurn(g);
  }
 }
-function duelResult(g,body,now){
+function answerQuestion(g,body,now){
+ requireRule(now>=g.startedAt,'انتظر انتقال السؤال إلى المملكة الأخرى',409);
+ const {answer,aliases}=g.question;
+ const text=clean(body.text,120);
+ const text2=g.phase==='question'&&g.twoAnswers?clean(body.text2,120):'';
+ requireRule(text||text2,'اكتب الإجابة أولًا');
+ if(correctAnswer(text,answer,aliases)||correctAnswer(text2,answer,aliases)){
+  settleQuestion(g,now,{correct:true});
+ }else{
+  g.answerReview={phase:g.phase,text,text2,submittedAt:now};
+  g.phase='answerReview';
+ }
+}
+function reviewAnswer(g,decision,now){
+ requireRule(['correct','wrong','edit'].includes(decision),'اختر طريقة اعتماد الإجابة');
+ const {phase,submittedAt}=g.answerReview;
+ g.answerReview=null;
+ g.phase=phase;
+ if(decision!=='edit')settleQuestion(g,now,{correct:decision==='correct',submittedAt});
+}
+function duelResult(g,body,now,timedOut=false){
  requireRule(g.answerShown,'اعرض الإجابة للحكم أولًا');
  const winner=body.team===null?null:body.team;
  requireRule([null,g.turn,g.defender].includes(winner),'اختر المهاجم أو المدافع أو لم يجب أحد');
@@ -227,7 +246,8 @@ function duelResult(g,body,now){
   result(g,now,{correct:true,final:true},eventDuration.correct);
   showMap(g,now,g.turn,'round','نجح الهجوم وانتقلت الأرض إلى المهاجم');
  }else{
-  const detail=winner===g.defender?`صدّت ${g.countries[g.defender].name} الهجوم واحتفظت بأرضها.`:'لم يجب أحد. بقيت الأرض للمدافع.';
+  const detail=winner===g.defender?`صدّت ${g.countries[g.defender].name} الهجوم واحتفظت بأرضها.`:
+   timedOut?'انتهى الوقت. بقيت الأرض للمدافع.':'لم يجب أحد. بقيت الأرض للمدافع.';
   result(g,now,{correct:false,type:'attackFailed',final:winner===null,answer:g.question.answer,detail},eventDuration.attackFailed);
   showMap(g,now,g.turn,'round','فشل الهجوم');
  }
@@ -310,6 +330,15 @@ export function applyAction(g,body,now=Date.now()){
  if(action==='start'&&phase==='countdown'){beginQuestion(g,now);return}
  if(action==='endExhausted'&&phase==='questionsExhausted'){finish(g,null);return}
  if((action==='submit'&&phase==='question')||(action==='steal'&&phase==='steal')){answerQuestion(g,body,now);return}
+ if(action==='reviewAnswer'&&phase==='answerReview'){reviewAnswer(g,body.decision,now);return}
+ if(action==='endAnswerTime'&&['question','steal','duel'].includes(phase)){
+  requireRule(now>=g.endsAt,'انتظر اكتمال عداد السؤال',409);
+  if(phase==='duel'){
+   g.answerShown=true;
+   duelResult(g,{team:null},now,true);
+  }else settleQuestion(g,now,{timedOut:true});
+  return;
+ }
  if(action==='revealAnswer'&&phase==='duel'){g.answerShown=true;return}
  if(action==='duelResult'&&phase==='duel'){duelResult(g,body,now);return}
  if(action==='beginSideMission'&&phase==='sideIntro'){g.phase='sideMission';g.note='لكل مملكة محاولة عند هذا التلميح';return}
@@ -333,7 +362,11 @@ export function applyAction(g,body,now=Date.now()){
 }
 
 export function publicState(g,now=Date.now()){
- const {excluded,usedSideMissions,resultId,nextQuestion,...state}=g;
+ const {excluded,usedSideMissions,resultId,nextQuestion,answerReview,...state}=g;
+ const review=answerReview?{
+  team:answerReview.phase==='steal'?g.stealTeam:g.turn,text:answerReview.text,text2:answerReview.text2,
+  ...(answerReview.phase==='steal'||g.countries.length>2?{answer:g.question.answer}:{})
+ }:null;
  const question=g.question?{text:g.question.text,
   ...(g.phase==='duel'&&g.answerShown?{answer:g.question.answer}:{})}:null;
  const showSideAnswer=['sideSuccess','sideReveal','sideChoose'].includes(g.phase);
@@ -343,7 +376,7 @@ export function publicState(g,now=Date.now()){
   ...(showSideAnswer?{answer:g.sideMission.answer}:{})
  }:null;
  return {
-  ...state,serverNow:now,question,sideMission,availableTargets:availableTargets(g),
+  ...state,serverNow:now,question,sideMission,review,availableTargets:availableTargets(g),
   countries:g.countries.map(({bag,...country})=>country),
   lands:g.lands.map(({difficulty,bonus,...land})=>({...land,...(land.bonusRevealed?{bonus}:{})}))
  };

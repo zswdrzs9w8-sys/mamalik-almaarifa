@@ -13,7 +13,7 @@ const slides=[
  ['هدف المباراة','تتنافس مملكتان إلى أربع ممالك على خريطة من 25 أرضًا. تبدأ كل مملكة بأرض واحدة.'],
  ['قرعة البداية','تحدد القرعة المملكة التي تبدأ. تُحسب جولة كاملة بعد أن يمر الدور على الممالك كلها.'],
  ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
- ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ، وللاعب 30 ثانية للإجابة.'],
+ ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ. عند صفر، يقدر الحكم يسجّل الإجابة أو يضغط «انتهى الوقت».'],
  ['مزايا الأراضي','تتفعّل الميزة فور اكتشافها في الأرض. «غششني» تكشف أول حرف، و«إجابتين» تفتح خانة ثانية، و«المشاورة» تسمح بالنقاش في سؤال الدور.'],
  ['دبلها','عند اكتشاف «دبلها»، اختاروا فورًا أرضًا محايدة ملاصقة للأولى. الإجابة الصحيحة تمنحكم الأرضين.'],
  ['مهاجمة الخصم','لا تستولي بالسؤال العادي على أرض الخصم. اختر أرضًا ملاصقة لتبدأ مواجهة أسرع إجابة. يعرض الحكم الإجابة ويحدد من أجاب أولًا بصورة صحيحة.'],
@@ -277,11 +277,19 @@ function answerResult(result){
  const failed=result.type==='attackFailed';
  playSound(failed?'fail':result.correct?'correct':'wrong');
  A.innerHTML=`<section class="result-screen ${result.correct?'good':'bad'} ${failed?'attack-failed':''}" role="status"><div>
-  <div class="result-icon" aria-hidden="true">${result.correct?'✓':'✕'}</div><h1 class="result-title">${failed?'فشل الهجوم':result.correct?'إجابة صحيحة':'إجابة خاطئة'}</h1>
+  <div class="result-icon" aria-hidden="true">${result.correct?'✓':'✕'}</div><h1 class="result-title">${failed?'فشل الهجوم':result.correct?'إجابة صحيحة':result.type==='timeout'?'انتهى الوقت':'إجابة خاطئة'}</h1>
   ${result.detail?`<p>${esc(result.detail)}</p>`:''}
   ${!result.correct&&result.final?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(result.answer)}</b></div>`:''}
  </div></section>`;
  delay=setTimeout(render,Math.max(0,result.until-now()));
+}
+const endTimeControl='<div class="answer-expired" id="answerExpired" hidden><p>وصل العداد إلى صفر. تقدر تسجّل الإجابة أو تنهي الوقت.</p><button class="secondary" id="endAnswerTime" type="button">انتهى الوقت</button></div>';
+function waitForAnswer(){
+ qs('#endAnswerTime').onclick=()=>act('endAnswerTime');
+ clock(state.endsAt,()=>{
+  qs('#timer').classList.add('timer-expired');
+  qs('#answerExpired').hidden=false;
+ });
 }
 function normalQuestion(){
  const steal=state.phase==='steal',team=state.countries[steal?state.stealTeam:state.turn];
@@ -295,6 +303,7 @@ function normalQuestion(){
    ${state.twoAnswers?'<input id="typed2" maxlength="120" aria-label="الإجابة الثانية" placeholder="الإجابة الثانية" autocomplete="off">':''}
    <button class="action" type="submit">اعتماد الإجابة</button>
   </form>
+  ${endTimeControl}
   <p class="note">${esc(state.note)}</p>
  </section></section>`;
  const action=steal?'steal':'submit';
@@ -305,7 +314,32 @@ function normalQuestion(){
   act(action,{text,text2});
  };
  qs('#typed').focus({preventScroll:true});
- clock(state.endsAt,()=>timedAction(action));
+ waitForAnswer();
+}
+function answerReview(){
+ const review=state.review,team=state.countries[review.team];
+ A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass quiz-panel review-panel">
+  <div class="question-team"><span class="nation-swatch" style="--nation:${team.color}" aria-hidden="true"></span> ${esc(team.name)}</div>
+  <h1>مراجعة الإجابة</h1><p class="question">${esc(state.question.text)}</p>
+  <p class="note">التصحيح التلقائي ما طابق الإجابة. الحكم يحدد النتيجة.</p>
+  <div class="review-answers">
+   <div><span>الإجابة المسجّلة</span><b>${[review.text,review.text2].filter(Boolean).map(esc).join(' / ')}</b></div>
+   ${review.answer?`<div><span>الإجابة النموذجية</span><b>${esc(review.answer)}</b></div>`:''}
+  </div>
+  <div class="review-actions">
+   <button class="primary" id="acceptAnswer">احتسبها صحيحة</button>
+   <button class="secondary" id="rejectAnswer">أكد الخطأ</button>
+   <button class="secondary" id="editAnswer">عدّل النص</button>
+  </div>
+ </section></section>`;
+ qs('#acceptAnswer').onclick=()=>act('reviewAnswer',{decision:'correct'});
+ qs('#rejectAnswer').onclick=()=>act('reviewAnswer',{decision:'wrong'});
+ qs('#editAnswer').onclick=async()=>{
+  if(await act('reviewAnswer',{decision:'edit'})){
+   qs('#typed').value=review.text;
+   if(qs('#typed2'))qs('#typed2').value=review.text2;
+  }
+ };
 }
 function duel(){
  const shown=state.answerShown;
@@ -315,7 +349,7 @@ function duel(){
   <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':'20'}</div><p class="question">${esc(state.question.text)}</p>
   ${shown?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(state.question.answer)}</b></div><h2>من أجاب بشكل صحيح أولًا؟</h2>
    <div class="duel-buttons">${sides.map(id=>`<button data-team="${id}" style="--turn:${state.countries[id].color}">${esc(state.countries[id].name)}</button>`).join('')}
-   <button class="secondary" id="nobody">لم يجب أحد</button></div>`:'<button class="primary" id="showAnswer">عرض الإجابة</button>'}
+   <button class="secondary" id="nobody">لم يجب أحد</button></div>`:`<div><button class="primary" id="showAnswer">عرض الإجابة</button></div>${endTimeControl}`}
  </section></section>`;
  phaseSound('duel-'+state.used.length,'attack');
  if(shown){
@@ -323,7 +357,7 @@ function duel(){
   qs('#nobody').onclick=()=>act('duelResult',{team:null});
  }else{
   qs('#showAnswer').onclick=()=>act('revealAnswer');
-  clock(state.endsAt,()=>timedAction('revealAnswer'));
+  waitForAnswer();
  }
 }
 function sideIntro(){
@@ -405,6 +439,7 @@ function render(){
   case 'choose': case 'doubleChoose': case 'sideChoose': mapTurn();break;
   case 'countdown': countdown();break;
   case 'question': case 'steal': normalQuestion();break;
+  case 'answerReview': answerReview();break;
   case 'duel': duel();break;
   case 'sideIntro': sideIntro();break;
   case 'sideMission': sideMission();break;
