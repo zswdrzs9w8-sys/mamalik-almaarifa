@@ -150,6 +150,17 @@ body:has(#app>.map-only) .sound-toggle { inset:.45rem auto auto .5rem; padding:.
 .quiz-panel .question-timer { margin:.25rem auto; }
 .quiz-panel .answerbox { flex-wrap:wrap; }
 .quiz-panel .answerbox input { flex:0 1 31rem; width:100%; max-width:100%; }
+.quiz-panel .timer-expired { color:#ffcead; border-color:#ed9367; }
+.answer-expired p { margin:.35rem 0; color:#ffdabb; }
+.answer-expired .secondary { border-color:#ed9367; }
+.review-answers,.review-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.55rem; }
+.review-answers>div {
+ display:grid; gap:.35rem; min-width:0; flex:0 1 22rem; padding:.7rem;
+ border:1px solid var(--line); border-radius:9px; background:#0b202a;
+}
+.review-answers span { color:var(--text-muted); font-size:.9rem; }
+.review-answers b { overflow-wrap:anywhere; }
+.review-actions button { min-height:44px; }
 .helpers { margin-top:.45rem; }
 .duel-team { border-color:var(--turn,#d7a953); }
 .duel-team small { display:block; }
