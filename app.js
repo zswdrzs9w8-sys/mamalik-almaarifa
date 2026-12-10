@@ -2,6 +2,8 @@ import {esc,kingdomHeader,landCount,landLabel,mapScreen} from './ui.js?v=3';
 import {bindSound,playSound} from './sound.js';
 
 const A=document.querySelector('#app');
+const menuButton=document.querySelector('#mainMenu');
+const skipButton=document.querySelector('#skipTurn');
 const qs=selector=>A.querySelector(selector);
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const colors=[['#187fa0','أزرق'],['#b83c4b','أحمر'],['#258b58','أخضر'],['#d79b25','ذهبي'],['#7145a5','بنفسجي'],['#d4662f','برتقالي']];
@@ -45,7 +47,9 @@ function bonuses(){
 function home(){
  stopTimers();
  slide=0;
- A.innerHTML='<section class="hero"><div><h1 class="brand">ممالك المعرفة</h1><p class="subtitle">لعبة ثقافية استراتيجية تُلعب على شاشة واحدة</p><button class="primary" id="newGame">لعبة جديدة</button></div></section>';
+ state=room=token=null;
+ menuButton.hidden=skipButton.hidden=true;
+ A.innerHTML='<section class="hero"><div><h1 class="brand">ممالك المعرفة</h1><p class="subtitle">لعبة ثقافية استراتيجية تُلعب على شاشة واحدة</p><button class="primary" id="newGame">لعبة جديدة</button> <a class="secondary jamah-back" href="https://jamah-games.hakeem33.chatgpt.site/">العودة إلى جَمْعَه</a></div></section>';
  qs('#newGame').onclick=()=>{playSound('draw');showSlide()};
 }
 function slideVisual(i){
@@ -59,6 +63,7 @@ function slideVisual(i){
  return '';
 }
 function showSlide(){
+ menuButton.hidden=false;
  const [title,body]=slides[slide];
  A.innerHTML=`<section class="panel glass slides"><div><span>${slide+1} / ${slides.length}</span><h1>${title}</h1><p>${body}</p>${slideVisual(slide)}
   <div class="slide-controls">${slide?'<button class="secondary" id="back">السابق</button>':''}
@@ -323,8 +328,8 @@ function answerReview(){
   <h1>مراجعة الإجابة</h1><p class="question">${esc(state.question.text)}</p>
   <p class="note">التصحيح التلقائي ما طابق الإجابة. الحكم يحدد النتيجة.</p>
   <div class="review-answers">
-   <div><span>الإجابة المسجّلة</span><b>${[review.text,review.text2].filter(Boolean).map(esc).join(' / ')}</b></div>
-   ${review.answer?`<div><span>الإجابة النموذجية</span><b>${esc(review.answer)}</b></div>`:''}
+   <div><span>إجابة اللاعب</span><b>${[review.text,review.text2].filter(Boolean).map(esc).join(' / ')}</b></div>
+   <div><span>الإجابة الصحيحة</span><b>${esc(review.answer)}</b></div>
   </div>
   <div class="review-actions">
    <button class="primary" id="acceptAnswer">احتسبها صحيحة</button>
@@ -427,6 +432,8 @@ function exhausted(){
 }
 function render(){
  stopTimers();
+ menuButton.hidden=false;
+ skipButton.hidden=true;
  const result=state.lastResult;
  if(result&&result.id!==shownResult&&result.until>now()){
   shownResult=result.id;
@@ -449,6 +456,15 @@ function render(){
   case 'finished': victory();break;
   case 'questionsExhausted': exhausted();break;
  }
+ skipButton.hidden=!state.canSkip;
 }
+menuButton.onclick=()=>{
+ if(busy)return;
+ if(state&&state.phase!=='finished'&&!confirm('الرجوع للقائمة ينهي جلستك في هذه المباراة. ترجع؟'))return;
+ home();
+};
+skipButton.onclick=()=>{
+ if(!busy&&state?.canSkip&&confirm('تتخطى هذا الدور بدون احتساب أرض؟'))void act('skipTurn');
+};
 bindSound(document.querySelector('#soundToggle'));
 home();

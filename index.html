@@ -8,12 +8,16 @@
   <link rel="stylesheet" href="style.css?v=15">
   <link rel="stylesheet" href="animations.css?v=15">
   <link rel="stylesheet" href="visuals.css?v=15">
-  <link rel="stylesheet" href="projection.css?v=5">
+  <link rel="stylesheet" href="projection.css?v=6">
 </head>
 <body>
   <button class="sound-toggle secondary" id="soundToggle" type="button">كتم المؤثرات</button>
+  <nav class="match-tools" aria-label="خيارات المباراة">
+    <button class="secondary" id="mainMenu" type="button" hidden>القائمة الرئيسية</button>
+    <button class="secondary" id="skipTurn" type="button" hidden>تخطي الدور</button>
+  </nav>
   <main id="app"></main>
   <p id="notice" role="status" hidden></p>
-  <script type="module" src="app.js?v=18"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>

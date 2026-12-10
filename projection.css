@@ -17,6 +17,13 @@ button:disabled { cursor:default; }
  border-radius:8px; padding:.55rem .9rem; font-weight:700;
 }
 .sound-toggle { position:fixed; z-index:30; inset:12px auto auto 12px; font-size:.8rem; }
+.match-tools { display:flex; align-items:center; gap:.4rem; min-height:3rem; padding:.35rem .65rem; }
+.match-tools:not(:has(button:not([hidden]))) { display:none; }
+.match-tools .secondary { font-size:.83rem; }
+#skipTurn { border-color:#edc77a85; color:#ffe19b; }
+.jamah-back { display:inline-block; text-decoration:none; margin:.65rem .25rem; }
+body:has(.match-tools button:not([hidden])) #app>.map-only { height:calc(100svh - 3rem); }
+body:has(.match-tools button:not([hidden])) .map-rail { padding-inline-end:0; }
 #notice {
  position:fixed; bottom:1rem; inset-inline:1rem; z-index:40; margin:auto;
  width:max-content; max-width:calc(100% - 2rem); padding:.68rem 1rem;
