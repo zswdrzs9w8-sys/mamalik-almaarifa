@@ -99,6 +99,7 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  question();
  run('submit',{text:'خطأ'},6100);
  assert.equal(publicState(game).review.answer,undefined);
+ assert.equal(publicState(game,6100,true).review.answer,game.question.answer);
  run('reviewAnswer',{decision:'wrong'},6100);
  const receiver=game.stealTeam;
  run('steal',{text:game.question.answer},8200);
@@ -122,7 +123,7 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  assert.equal(game.lands[target].owner,null);
  assert.equal(stats.correct,0);
  assert.equal(publicState(game).review.text,'صلاة الميت');
- assert.equal(publicState(game).review.answer,'صلاة الجنازة');
+ assert.equal(publicState(game,41000,true).review.answer,'صلاة الجنازة');
  run('reviewAnswer',{decision:'edit'},42000);
  assert.equal(game.phase,'question');
  assert.equal(game.endsAt,36000);
@@ -371,6 +372,27 @@ for(const goal of ['ten','full']){
  }
  assert.equal(new Set(game.used).size,16);
  assert.equal(new Set(missions).size,2);
+}
+
+{
+ const {game,run,question}=match(2,{sideInterval:2});
+ reject(()=>run('skipTurn'),/غير متاح/);
+ run('begin');
+ const starting=game.turn;
+ const owners=game.lands.map(land=>land.owner);
+ question();
+ run('submit',{text:'إجابة غير مطابقة'},7000);
+ assert.equal(game.phase,'answerReview');
+ run('skipTurn',{},8000);
+ assert.equal(game.turn,(starting+1)%2);
+ assert.equal(game.phase,'choose');
+ assert.equal(publicState(game).review,null);
+ assert.deepEqual(game.lands.map(land=>land.owner),owners);
+ assert(game.countries.every(country=>country.stats.every(player=>player.correct===0)));
+ for(let index=0;index<3;index++)run('skipTurn');
+ assert.equal(game.round,2);
+ assert.equal(game.phase,'sideIntro');
+ reject(()=>run('skipTurn'),/غير متاح/);
 }
 
 const server=createServer().listen(0,'127.0.0.1');

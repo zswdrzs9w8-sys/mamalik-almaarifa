@@ -47,11 +47,11 @@ export function createServer(){
     const [,room,route]=parts;
     const record=rooms.get(room);
     if(!record)return json(res,404,{error:'الغرفة غير موجودة'});
-    if(req.method==='GET'&&route==='state')return json(res,200,publicState(record.game));
+    if(req.method==='GET'&&route==='state')return json(res,200,publicState(record.game,Date.now(),req.headers['x-host-token']===record.token));
     if(req.method==='POST'&&route==='action'){
      if(req.headers['x-host-token']!==record.token)return json(res,403,{error:'التحكم متاح للحكم'});
      applyAction(record.game,await readBody(req));
-     return json(res,200,publicState(record.game));
+     return json(res,200,publicState(record.game,Date.now(),true));
     }
     return json(res,405,{error:'طريقة الطلب غير متاحة'});
    }

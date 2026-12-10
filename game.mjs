@@ -13,6 +13,7 @@ const allowedBonuses=Object.keys(helpNames);
 const gridSize=25;
 const answerTime=30_000;
 const eventDuration={correct:2000,wrong:3500,steal:2000,attackFailed:3200};
+const turnPhases=new Set(['choose','doubleChoose','draw','countdown','question','answerReview','steal','duel']);
 
 export class GameRuleError extends Error {
  constructor(message,status=400){super(message);this.status=status}
@@ -75,7 +76,7 @@ export function createMatch(body,room){
 function prepareTurn(g,skipped=[]){
  Object.assign(g,{
   phase:'choose',player:null,question:null,nextQuestion:null,targets:[],attack:false,
-  defender:null,stealTeam:null,hint:null,twoAnswers:false,consulting:false,answerShown:false,bonusMessages:[],
+  defender:null,stealTeam:null,hint:null,twoAnswers:false,consulting:false,answerShown:false,answerReview:null,bonusMessages:[],
   note:[...skipped.map(name=>`تخطّت ${name} دورها لأنها بلا أراضٍ.`),'اختر أرضًا محايدة أو أرض خصم ملاصقة.'].join(' ')
  });
 }
@@ -325,6 +326,12 @@ function target(g,input,now){
 export function applyAction(g,body,now=Date.now()){
  const phase=g.phase, action=body.action;
  if(action==='begin'&&phase==='lottery'){prepareTurn(g);return}
+ if(action==='skipTurn'&&turnPhases.has(phase)){
+  g.lastResult=null;
+  g.answerReview=null;
+  finishTurn(g);
+  return;
+ }
  if(action==='target'&&['choose','doubleChoose','sideChoose'].includes(phase)){target(g,body,now);return}
  if(action==='confirmPlayer'&&phase==='draw'){countdown(g,now);return}
  if(action==='start'&&phase==='countdown'){beginQuestion(g,now);return}
@@ -361,11 +368,11 @@ export function applyAction(g,body,now=Date.now()){
  throw new GameRuleError('هذا الإجراء غير متاح في المرحلة الحالية',409);
 }
 
-export function publicState(g,now=Date.now()){
+export function publicState(g,now=Date.now(),judge=false){
  const {excluded,usedSideMissions,resultId,nextQuestion,answerReview,...state}=g;
  const review=answerReview?{
   team:answerReview.phase==='steal'?g.stealTeam:g.turn,text:answerReview.text,text2:answerReview.text2,
-  ...(answerReview.phase==='steal'||g.countries.length>2?{answer:g.question.answer}:{})
+  ...(judge?{answer:g.question.answer}:{})
  }:null;
  const question=g.question?{text:g.question.text,
   ...(g.phase==='duel'&&g.answerShown?{answer:g.question.answer}:{})}:null;
@@ -376,7 +383,7 @@ export function publicState(g,now=Date.now()){
   ...(showSideAnswer?{answer:g.sideMission.answer}:{})
  }:null;
  return {
-  ...state,serverNow:now,question,sideMission,review,availableTargets:availableTargets(g),
+  ...state,serverNow:now,question,sideMission,review,canSkip:turnPhases.has(g.phase),availableTargets:availableTargets(g),
   countries:g.countries.map(({bag,...country})=>country),
   lands:g.lands.map(({difficulty,bonus,...land})=>({...land,...(land.bonusRevealed?{bonus}:{})}))
  };
