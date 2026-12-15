@@ -45,7 +45,7 @@ function match(count,settings={},single=false){
  const question=(time=1000)=>{
   pick(undefined,time);
   run('confirmPlayer',{},time);
-  run('start',{},time+5000);
+  run('start',{},time+3000);
  };
  return {game,run,land,pick,question};
 }
@@ -68,18 +68,18 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
   reject(()=>run('start'),/غير متاح/);
   assert.equal(game.phase,'draw');
   run('confirmPlayer',{},1000);
-  assert.equal(game.endsAt,6000);
-  reject(()=>run('start',{},5999),/العد التمهيدي/);
-  run('start',{},6000);
+  assert.equal(game.endsAt,4000);
+  reject(()=>run('start',{},3999),/العد التمهيدي/);
+  run('start',{},4000);
   assert.equal(game.phase,'question');
-  assert.equal(game.endsAt,9000);
+  assert.equal(game.endsAt,34000);
   assert.deepEqual(Object.keys(publicState(game).question),['text']);
   const originalAnswer=game.question.answer;
   run('submit',{text:'إجابة لا تطابق أي سؤال'},7000);
   assert.equal(game.lastResult.correct,false);
   if(count===2){
    assert.equal(game.phase,'steal');
-   assert.equal(game.endsAt,12000);
+   assert.equal(game.endsAt,39000);
    assert.equal(game.lastResult.answer,undefined);
    reject(()=>run('steal',{text:originalAnswer},8999),/انتقال السؤال/);
    run('steal',{text:'إجابة غير صحيحة'},10000);
@@ -111,8 +111,8 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  question();
  game.question=QUESTIONS.find(q=>q.id==='is08');
  const stats=game.countries[game.turn].stats[game.player];
- reject(()=>run('endAnswerTime',{},8999),/اكتمال عداد/);
- reject(()=>run('submit',{},9000),/اكتب الإجابة/);
+ reject(()=>run('endAnswerTime',{},33999),/اكتمال عداد/);
+ reject(()=>run('submit',{},34000),/اكتب الإجابة/);
  assert.equal(publicState(game,40500).phase,'question');
  run('submit',{text:'صلاة الميت'},41000);
  assert.equal(game.phase,'choose');
@@ -166,7 +166,7 @@ for(const bonus of ['hint','twoAnswers','consult']){
  pick(chosen);
  assert.equal(game.phase,'countdown');
  assert.equal(game.player,0);
- assert.equal(game.endsAt,6000);
+ assert.equal(game.endsAt,4000);
  assert.equal(game.lands[chosen].bonusRevealed,true);
  assert(game.bonusMessages.length);
  const prepared=game.nextQuestion;
@@ -177,7 +177,7 @@ for(const bonus of ['hint','twoAnswers','consult']){
  }else if(bonus==='twoAnswers')assert.equal(game.twoAnswers,true);
  else assert.equal(game.consulting,true);
  reject(()=>run('confirmPlayer'),/غير متاح/);
- run('start',{},6000);
+ run('start',{},4000);
  if(prepared)assert.equal(game.question.id,prepared.id);
  assert.equal(game.used.length,1);
  reject(()=>run('helper',{helper:bonus},6500),/غير متاح/);
@@ -210,7 +210,7 @@ for(const bonus of ['hint','twoAnswers','consult']){
  assert.equal(game.phase,'draw');
  assert.equal(game.hint,game.nextQuestion.answer.trim()[0]);
  run('confirmPlayer',{},1000);
- run('start',{},6000);
+ run('start',{},4000);
  run('submit',{text:game.question.answer},7000);
  assert([first,second].every(i=>game.lands[i].owner===game.turn));
 }
@@ -234,9 +234,9 @@ for(const outcome of ['attack','defend','nobody','timeout']){
  game.lands[target].owner=defender;
  pick(target);
  run('confirmPlayer');
- run('start',{},6000);
+ run('start',{},4000);
  assert.equal(game.phase,'duel');
- assert.equal(game.endsAt,9000);
+ assert.equal(game.endsAt,24000);
  assert(!publicState(game).question.answer);
  reject(()=>run('duelResult',{team:attacker}),/اعرض الإجابة/);
  if(outcome==='timeout'){
@@ -310,7 +310,7 @@ for(const [interval,clue] of [[2,0],[3,1],[2,2],[0,null]]){
  game.lands[captured].owner=defender;
  pick(captured);
  run('confirmPlayer');
- run('start',{},6000);
+ run('start',{},4000);
  run('revealAnswer',{},7000);
  run('duelResult',{team:game.turn},7000);
  run('continue',{},game.mapUntil);
@@ -344,7 +344,7 @@ for(const goal of ['ten','full']){
  }
  pick(target);
  run('confirmPlayer');
- run('start',{},6000);
+ run('start',{},4000);
  run('submit',{text:game.question.answer},7000);
  assert.equal(game.pendingWinner,turn);
  run('continue',{},game.mapUntil);

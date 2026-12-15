@@ -48,7 +48,7 @@ body:has(.match-tools button:not([hidden])) .map-rail { padding-inline-end:0; }
 .slides { min-height:0; width:min(1140px,calc(100% - 2rem)); margin:4vh auto; padding:clamp(1.15rem,3vw,2.5rem); }
 .slides p { color:var(--pale); font-size:clamp(1.03rem,2vw,1.45rem); line-height:1.8; max-width:49ch; margin-inline:auto; }
 .slides h1 { margin:.35rem 0; font-size:clamp(2.6rem,5vw,4.3rem); }
-.slide-controls { display:flex; justify-content:center; align-items:center; gap:.58rem; margin-top:1rem; }
+.slide-controls { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.58rem; margin-top:1rem; }
 .map-preview { position:relative; max-width:560px; }
 .map-preview img { max-height:210px; }
 .tutorial-grid { position:absolute; inset:10px 20% 45px; display:grid; grid-template:repeat(5,1fr)/repeat(5,1fr); direction:ltr; }
