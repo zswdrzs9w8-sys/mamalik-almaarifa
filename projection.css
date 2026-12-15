@@ -21,6 +21,21 @@ button:disabled { cursor:default; }
 .match-tools:not(:has(button:not([hidden]))) { display:none; }
 .match-tools .secondary { font-size:.83rem; }
 #skipTurn { border-color:#edc77a85; color:#ffe19b; }
+.hero .row { align-items:center; }
+body:has(#app>.hero) .hero .row .jamah-back { margin:0; }
+#scoreEditor {
+ width:min(31rem,calc(100% - 2rem)); border:1px solid var(--line); border-radius:14px;
+ padding:clamp(1rem,3vw,1.7rem); color:var(--pale); background:var(--panel-deep);
+}
+#scoreEditor::backdrop { background:#03090ddb; }
+#scoreEditor form, #scoreEditor label { display:grid; gap:.55rem; }
+#scoreEditor form { gap:1rem; }
+#scoreEditor h2 { color:var(--gold); margin:0; }
+#scoreStatus { color:#ffdabb; margin:0; }
+#scoreEditor select {
+ width:100%; min-width:0; padding:.6rem; color:var(--pale); background:#0b202a;
+ border:1px solid #b2c9c455; border-radius:8px;
+}
 .jamah-back { display:inline-block; text-decoration:none; margin:.65rem .25rem; }
 body:has(.match-tools button:not([hidden])) #app>.map-only { height:calc(100svh - 3rem); }
 body:has(.match-tools button:not([hidden])) .map-rail { padding-inline-end:0; }
@@ -160,14 +175,6 @@ body:has(#app>.map-only) .sound-toggle { inset:.45rem auto auto .5rem; padding:.
 .quiz-panel .timer-expired { color:#ffcead; border-color:#ed9367; }
 .answer-expired p { margin:.35rem 0; color:#ffdabb; }
 .answer-expired .secondary { border-color:#ed9367; }
-.review-answers,.review-actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.55rem; }
-.review-answers>div {
- display:grid; gap:.35rem; min-width:0; flex:0 1 22rem; padding:.7rem;
- border:1px solid var(--line); border-radius:9px; background:#0b202a;
-}
-.review-answers span { color:var(--text-muted); font-size:.9rem; }
-.review-answers b { overflow-wrap:anywhere; }
-.review-actions button { min-height:44px; }
 .helpers { margin-top:.45rem; }
 .duel-team { border-color:var(--turn,#d7a953); }
 .duel-team small { display:block; }
@@ -175,6 +182,12 @@ body:has(#app>.map-only) .sound-toggle { inset:.45rem auto auto .5rem; padding:.
 .correct-reveal b { display:block; }
 .clue-mission { height:auto; overflow:visible; padding:1rem max(.7rem,3vw) 2rem; }
 .clue-mission h1 { font-size:clamp(2.4rem,5vw,4.2rem); margin:.35rem 0; }
+.side-clue-heading { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:.6rem 1.15rem; }
+.side-clue-heading .question-timer { margin:0; }
+.side-clue-heading .prize-badge { margin:0; }
+.side-countdown h1 { font-size:clamp(3.2rem,9vw,7rem); color:#f1d6ff; margin:.2em 0; }
+.previous-clues { padding:.35rem .75rem; text-align:start; color:var(--text-muted); }
+.previous-clues summary { cursor:pointer; width:fit-content; }
 .clue-stack { max-width:1080px; margin:.55rem auto; }
 .clue-mission .clue-card p { font-size:clamp(1.05rem,1.9vw,1.45rem); margin:.35rem 0; line-height:1.65; }
 .side-team-grid { width:min(1320px,100%); grid-template-columns:repeat(var(--groups,2),minmax(0,1fr)); }
@@ -237,7 +250,9 @@ body:has(#app>.map-only) .sound-toggle { inset:.45rem auto auto .5rem; padding:.
 }
 @media(max-width:460px){
  .kingdom-setup-grid { grid-template-columns:1fr; }
- .sound-toggle { font-size:.67rem; }
+ .sound-toggle { font-size:.67rem; inset-inline-end:.5rem; padding:.35rem .45rem; }
+ .match-tools { gap:.25rem; padding-inline-end:5.25rem; }
+ .match-tools .secondary { min-height:2.05rem; padding:.32rem .4rem; font-size:.72rem; line-height:1.2; }
  .hero .brand { font-size:clamp(2.5rem,12vw,4rem); }
  .player-reel { padding:1rem; }
  .board .land small { display:none; }
