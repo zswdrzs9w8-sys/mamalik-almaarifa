@@ -4,10 +4,13 @@ import {bindSound,playSound} from './sound.js';
 const A=document.querySelector('#app');
 const menuButton=document.querySelector('#mainMenu');
 const skipButton=document.querySelector('#skipTurn');
+const adjustButton=document.querySelector('#adjustPoints');
+const scoreEditor=document.querySelector('#scoreEditor');
 const qs=selector=>A.querySelector(selector);
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const colors=[['#187fa0','أزرق'],['#b83c4b','أحمر'],['#258b58','أخضر'],['#d79b25','ذهبي'],['#7145a5','بنفسجي'],['#d4662f','برتقالي']];
 const storageKey='mamalik-used-v3';
+const matchKey='mamalik-last-match-v1';
 let slide=0,room,token,state,delay,interval,shownResult=0,busy=false,offset=0,shownPhase='';
 let noticeTimer;
 const now=()=>Date.now()+offset;
@@ -15,15 +18,21 @@ const slides=[
  ['هدف المباراة','تتنافس مملكتان إلى أربع ممالك على خريطة من 25 أرضًا. تبدأ كل مملكة بأرض واحدة.'],
  ['قرعة البداية','تحدد القرعة المملكة التي تبدأ. تُحسب جولة كاملة بعد أن يمر الدور على الممالك كلها.'],
  ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
- ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ. عند صفر، يقدر الحكم يسجّل الإجابة أو يضغط «انتهى الوقت».'],
+ ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ ويستمر عداد الإجابة 3 ثوانٍ. عند صفر، يقدر الحكم يسجّل الإجابة أو يضغط «انتهى الوقت».'],
  ['مزايا الأراضي','تتفعّل الميزة فور اكتشافها في الأرض. «غششني» تكشف أول حرف، و«إجابتين» تفتح خانة ثانية، و«المشاورة» تسمح بالنقاش في سؤال الدور.'],
  ['دبلها','عند اكتشاف «دبلها»، اختاروا فورًا أرضًا محايدة ملاصقة للأولى. الإجابة الصحيحة تمنحكم الأرضين.'],
  ['مهاجمة الخصم','لا تستولي بالسؤال العادي على أرض الخصم. اختر أرضًا ملاصقة لتبدأ مواجهة أسرع إجابة. يعرض الحكم الإجابة ويحدد من أجاب أولًا بصورة صحيحة.'],
  ['نتيجة الهجوم','إذا سبق المهاجم انتقلت الأرض إليه. إذا سبق المدافع أو لم يجب أحد، تبقى الأرض معه. عند خطأ سؤال عادي ينتقل السؤال إلى الخصم فقط في مباراة المملكتين.'],
- ['المهمة الجانبية','يمكن تشغيل التخمين كل جولتين أو ثلاث. لكل تلميح محاولة لكل مملكة. بعد انتهاء المحاولات أو تسجيل التجاوز، ينتقل الحكم إلى التلميح التالي. الفائزة تختار أراضيها من الأراضي المحايدة.'],
+ ['المهمة الجانبية','يمكن تشغيل التخمين كل جولتين أو ثلاث. يظهر نوع الإجابة قبل أول تلميح بخمس ثوانٍ. كل تلميح يستمر 30 ثانية ولكل مملكة محاولة واحدة. تختار الفائزة أراضيها من الأراضي المحايدة الملاصقة، وتختار من بقية الخريطة إذا لم تجد أرضًا ملاصقة.'],
  ['الفوز','تفوز أول مملكة تصل إلى 10 أراضٍ، أو صاحبة أكبر مساحة عند امتلاء الخريطة. تظهر النتائج النهائية، ويحسب أفضل لاعب من الإجابات الفردية المسجلة.']
 ];
 function notify(text){
+ if(scoreEditor.open){
+  const status=scoreEditor.querySelector('#scoreStatus');
+  status.textContent=text;
+  status.hidden=false;
+  return;
+ }
  const element=document.querySelector('#notice');
  element.textContent=text;
  element.hidden=false;
@@ -48,9 +57,15 @@ function home(){
  stopTimers();
  slide=0;
  state=room=token=null;
- menuButton.hidden=skipButton.hidden=true;
- A.innerHTML='<section class="hero"><div><h1 class="brand">ممالك المعرفة</h1><p class="subtitle">لعبة ثقافية استراتيجية تُلعب على شاشة واحدة</p><button class="primary" id="newGame">لعبة جديدة</button> <a class="secondary jamah-back" href="https://jamah-games.hakeem33.chatgpt.site/">العودة إلى جَمْعَه</a></div></section>';
+ menuButton.hidden=skipButton.hidden=adjustButton.hidden=true;
+ const saved=savedMatch();
+ A.innerHTML=`<section class="hero"><div><h1 class="brand">ممالك المعرفة</h1><p class="subtitle">لعبة ثقافية استراتيجية تُلعب على شاشة واحدة</p>
+  <div class="row"><button class="primary" id="newGame">لعبة جديدة</button>
+  ${saved?'<button class="secondary" id="resumeGame">متابعة آخر مباراة</button>':''}
+  <a class="secondary jamah-back" href="https://jamah-games.hakeem33.chatgpt.site/">العودة إلى جَمْعَه</a></div>
+ </div></section>`;
  qs('#newGame').onclick=()=>{playSound('draw');showSlide()};
+ if(saved)qs('#resumeGame').onclick=()=>resume(saved);
 }
 function slideVisual(i){
  if(i===2)return `<figure class="rule-visual map-preview"><img src="world-map-v2.png" alt="خريطة بطبيعة صحراوية وجبال وثلج">
@@ -131,6 +146,38 @@ function historyIds(){
 function saveHistory(){
  try{localStorage.setItem(storageKey,JSON.stringify([...new Set([...historyIds(),...state.used])]))}catch{}
 }
+function savedMatch(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(matchKey));
+  return saved?.room&&saved.token&&saved.save?saved:null;
+ }catch{return null}
+}
+function saveProgress(){
+ try{localStorage.setItem(matchKey,JSON.stringify({room,token,save:state.save}))}catch{}
+}
+async function resume(saved){
+ if(busy)return;
+ busy=true;
+ const button=qs('#resumeGame'),newGame=qs('#newGame');
+ button.disabled=newGame.disabled=true;
+ button.textContent='جارٍ استعادة المباراة…';
+ try{
+  ({room,token}=saved);
+  state=await call(`/api/${room}/restore`,{save:saved.save},55000);
+  offset=state.serverNow-Date.now();
+  shownResult=0;shownPhase='';
+  saveProgress();
+  saveHistory();
+  render();
+ }catch(error){
+  room=token=state=null;
+  button.textContent='متابعة آخر مباراة';
+  notify(error.message);
+ }finally{
+  busy=false;
+  button.disabled=newGame.disabled=false;
+ }
+}
 async function call(path,data,timeout=15000){
  const controller=new AbortController();
  const requestTimer=setTimeout(()=>controller.abort(),timeout);
@@ -168,6 +215,7 @@ async function create(){
   ({room,token,state}=match);
   offset=state.serverNow-Date.now();
   shownResult=0;shownPhase='';
+  saveProgress();
   playSound('draw');
   render();
  }catch(error){
@@ -185,6 +233,7 @@ async function act(action,data={}){
  try{
   state=await call(`/api/${room}/action`,{action,...data});
   offset=state.serverNow-Date.now();
+  saveProgress();
   saveHistory();
   render();
   if(previous.phase===state.phase&&previous.question?.text===state.question?.text&&previous.sideHint===state.sideHint){
@@ -195,6 +244,7 @@ async function act(action,data={}){
  finally{busy=false}
 }
 async function timedAction(action){
+ if(action==='continue'&&scoreEditor.open)return;
  const phase=state.phase;
  if(await act(action)||state.phase!==phase||qs('#retryTimed'))return;
  const retry=document.createElement('button');
@@ -263,7 +313,7 @@ function mapTurn(){
  const targetNames=state.targets.map(index=>index+1).join('، ');
  const reward=side?Math.min(state.sideReward,state.lands.filter(land=>land.owner===null).length):0;
  const title=side?'اختيار أراضي الجائزة':state.phase==='doubleChoose'?'دبلها':'اختيار الأرض';
- const instructions=side?`اختاروا ${landLabel(reward)} من الأراضي المحايدة (${state.sidePicks.length}/${reward})`:state.note;
+ const instructions=side?`اختاروا ${landLabel(reward)} من الأراضي المحايدة المظللة (${state.sidePicks.length}/${reward}). تظهر الأراضي الملاصقة أولًا متى ما كانت متاحة.`:state.note;
  A.innerHTML=mapScreen(state,`<section class="map-instructions" style="--turn:${team.color}">
    <small>${side?'المملكة الفائزة بالمهمة':`الدور الآن · الجولة ${state.round+1}`}</small>
    <h1>${esc(team.name)}</h1><h2>${title}</h2><p>${esc(instructions)}</p>
@@ -301,7 +351,7 @@ function normalQuestion(){
  A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass quiz-panel" style="--turn:${team.color}">
   <div class="question-team"><span class="nation-swatch" style="--nation:${team.color}" aria-hidden="true"></span> ${esc(team.name)}</div>
   <h2>${steal?'فرصة الإجابة بعد المشاورة':esc(team.players[state.player])}</h2>
-  <div class="question-timer" id="timer" aria-label="ثواني الإجابة المتبقية">30</div>
+  <div class="question-timer" id="timer" aria-label="ثواني الإجابة المتبقية">3</div>
   <p class="question">${esc(state.question.text)}</p>
   ${state.hint?`<p class="answer-hint">أول حرف <b>${esc(state.hint)}</b></p>`:''}
   <form class="answerbox"><input id="typed" maxlength="120" aria-label="الإجابة الأولى" placeholder="اكتب الإجابة" autocomplete="off">
@@ -321,37 +371,12 @@ function normalQuestion(){
  qs('#typed').focus({preventScroll:true});
  waitForAnswer();
 }
-function answerReview(){
- const review=state.review,team=state.countries[review.team];
- A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass quiz-panel review-panel">
-  <div class="question-team"><span class="nation-swatch" style="--nation:${team.color}" aria-hidden="true"></span> ${esc(team.name)}</div>
-  <h1>مراجعة الإجابة</h1><p class="question">${esc(state.question.text)}</p>
-  <p class="note">التصحيح التلقائي ما طابق الإجابة. الحكم يحدد النتيجة.</p>
-  <div class="review-answers">
-   <div><span>إجابة اللاعب</span><b>${[review.text,review.text2].filter(Boolean).map(esc).join(' / ')}</b></div>
-   <div><span>الإجابة الصحيحة</span><b>${esc(review.answer)}</b></div>
-  </div>
-  <div class="review-actions">
-   <button class="primary" id="acceptAnswer">احتسبها صحيحة</button>
-   <button class="secondary" id="rejectAnswer">أكد الخطأ</button>
-   <button class="secondary" id="editAnswer">عدّل النص</button>
-  </div>
- </section></section>`;
- qs('#acceptAnswer').onclick=()=>act('reviewAnswer',{decision:'correct'});
- qs('#rejectAnswer').onclick=()=>act('reviewAnswer',{decision:'wrong'});
- qs('#editAnswer').onclick=async()=>{
-  if(await act('reviewAnswer',{decision:'edit'})){
-   qs('#typed').value=review.text;
-   if(qs('#typed2'))qs('#typed2').value=review.text2;
-  }
- };
-}
 function duel(){
  const shown=state.answerShown;
  const sides=[state.turn,state.defender];
  A.innerHTML=`<section class="panel duel-page">${kingdomHeader(state)}<section class="control glass quiz-panel">
   <h1>⚔ مواجهة أسرع إجابة</h1><div class="duel-preview">${sides.map((id,i)=>`<span class="duel-team" style="--turn:${state.countries[id].color}"><small>${i?'المدافعة':'المهاجمة'}</small>${esc(state.countries[id].name)}</span>`).join('')}</div>
-  <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':'20'}</div><p class="question">${esc(state.question.text)}</p>
+  <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':'3'}</div><p class="question">${esc(state.question.text)}</p>
   ${shown?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(state.question.answer)}</b></div><h2>من أجاب بشكل صحيح أولًا؟</h2>
    <div class="duel-buttons">${sides.map(id=>`<button data-team="${id}" style="--turn:${state.countries[id].color}">${esc(state.countries[id].name)}</button>`).join('')}
    <button class="secondary" id="nobody">لم يجب أحد</button></div>`:`<div><button class="primary" id="showAnswer">عرض الإجابة</button></div>${endTimeControl}`}
@@ -366,17 +391,28 @@ function duel(){
  }
 }
 function sideIntro(){
- A.innerHTML='<section class="side-intro-screen"><div class="side-intro-rays"></div><div class="side-intro-star">★</div><h1>ستبدأ <span>المهمة الجانبية</span></h1><div class="side-intro-rule"><b>3 تلميحات</b><i></i><b>3 أراضٍ، ثم أرضان، ثم أرض واحدة</b></div><button class="primary" id="beginSideMission">ابدأ التلميح الأول</button></section>';
+ A.innerHTML='<section class="side-intro-screen"><div class="side-intro-rays"></div><div class="side-intro-star">★</div><h1>ستبدأ <span>المهمة الجانبية</span></h1><div class="side-intro-rule"><b>3 تلميحات</b><i></i><b>3 أراضٍ، ثم أرضان، ثم أرض واحدة</b></div><button class="primary" id="beginSideMission">ابدأ المهمة</button></section>';
  phaseSound('side-'+state.round,'side');
  qs('#beginSideMission').onclick=()=>act('beginSideMission');
 }
 function sideMission(){
- const mission=state.sideMission, prize=3-state.sideHint;
- const allTried=state.sideAttempts.length===state.countries.length;
- A.innerHTML=`<section class="side-mission clue-mission"><p class="mission-kicker">المهمة الجانبية · ${esc(mission.type)}</p>
-  <h1>خمّن الإجابة</h1><div class="prize-badge">جائزة التلميح ${landLabel(prize)}</div>
-  <div class="clue-stack">${mission.hints.map((clue,i)=>`<article class="clue-card"><b>التلميح ${i+1}</b><p>${esc(clue)}</p></article>`).join('')}</div>
-  <h2>سجّل إجابة المملكة التي أجابت أولًا</h2>
+ const mission=state.sideMission, hint=state.sideHint;
+ if(hint<0){
+  A.innerHTML=`<section class="result-screen countdown-screen side-countdown"><div>
+   <p>نوع الإجابة</p><h1>${esc(mission.type)}</h1>
+   <h2>يظهر التلميح الأول بعد</h2><div class="question-timer" id="timer" aria-label="الثواني قبل التلميح الأول">5</div>
+  </div></section>`;
+  clock(state.sideUntil,()=>timedAction('syncSide'));
+  return;
+ }
+ A.innerHTML=`<section class="side-mission clue-mission"><p class="mission-kicker">نوع الإجابة · ${esc(mission.type)}</p>
+  <header class="side-clue-heading"><h1>التلميح ${hint+1} من 3</h1>
+   <div class="question-timer" id="timer" aria-label="ثواني التلميح المتبقية">30</div>
+   <div class="prize-badge">الجائزة ${landLabel(3-hint)}</div></header>
+  <div class="clue-stack"><article class="clue-card"><p>${esc(mission.hints.at(-1))}</p></article>
+   ${hint>0?`<details class="previous-clues"><summary>التلميحات السابقة</summary>${mission.hints.slice(0,-1).map((clue,i)=>`<p><b>${i+1}.</b> ${esc(clue)}</p>`).join('')}</details>`:''}
+  </div>
+  <h2>لكل مملكة محاولة واحدة في هذا التلميح</h2>
   <div class="side-team-grid" data-groups="${state.countries.length}">${state.countries.map((team,i)=>`<div class="side-team-card ${state.sideAttempts.includes(i)?'attempted':''}" style="--team:${team.color}">
    <h3>${esc(team.name)}</h3>${state.sideAttempts.includes(i)?
     `<strong>${state.sidePassed.includes(i)?'تجاوزت التلميح':'إجابة خاطئة'}</strong>`:
@@ -384,15 +420,14 @@ function sideMission(){
     <button type="submit">اعتماد الإجابة</button><button type="button" class="secondary" data-side-pass="${i}">تجاوز التلميح</button></form>`}
    </div>`).join('')}</div>
   <p class="note" role="status">${esc(state.note)}</p>
-  ${allTried?`<button class="primary" id="nextHint">${state.sideHint<2?'التلميح التالي':'عرض الإجابة الصحيحة'}</button>`:''}
  </section>`;
  A.querySelectorAll('[data-side-guess]').forEach(form=>form.onsubmit=event=>{
   event.preventDefault();
   const team=Number(form.dataset.sideGuess);
-  act('sideGuess',{team,text:qs('#sideAnswer'+team).value});
+  act('sideGuess',{hint,team,text:qs('#sideAnswer'+team).value});
  });
- A.querySelectorAll('[data-side-pass]').forEach(button=>button.onclick=()=>act('sidePass',{team:Number(button.dataset.sidePass)}));
- if(qs('#nextHint'))qs('#nextHint').onclick=()=>act('nextSideHint');
+ A.querySelectorAll('[data-side-pass]').forEach(button=>button.onclick=()=>act('sidePass',{hint,team:Number(button.dataset.sidePass)}));
+ clock(state.sideUntil,()=>timedAction('syncSide'));
 }
 function sideSuccess(){
  const team=state.countries[state.sideWinner];
@@ -410,7 +445,32 @@ function sideReveal(){
 }
 function mapResult(){
  A.innerHTML=mapScreen(state,`<section class="map-instructions"><h1>${esc(state.note)}</h1>${bonuses()}</section>`,{result:true});
- delay=setTimeout(()=>timedAction('continue'),Math.max(5000,state.mapUntil-now()+45));
+ if(!scoreEditor.open)delay=setTimeout(()=>timedAction('continue'),Math.max(0,state.mapUntil-now()+45));
+}
+function openScoreEditor(){
+ if(busy||!state?.canAdjust)return;
+ const lands=scoreEditor.querySelector('#scoreLand');
+ const owner=scoreEditor.querySelector('#scoreOwner');
+ const status=scoreEditor.querySelector('#scoreStatus');
+ status.hidden=true;
+ lands.innerHTML=state.lands.map((land,i)=>`<option value="${i}">الأرض ${i+1} · ${esc(state.countries[land.owner]?.name??'محايدة')}</option>`).join('');
+ owner.innerHTML=state.countries.map((team,i)=>`<option value="${i}">${esc(team.name)}</option>`).join('')+
+  '<option value="">إلغاء النقطة وإرجاع الأرض محايدة</option>';
+ lands.value=state.lastLand??state.lands.findIndex(land=>land.owner!==null);
+ if(!lands.value)lands.value='0';
+ const selectOwner=()=>{owner.value=state.lands[Number(lands.value)].owner??''};
+ lands.onchange=selectOwner;
+ selectOwner();
+ scoreEditor.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();
+  const save=scoreEditor.querySelector('#saveScore');
+  status.hidden=true;
+  save.disabled=true;
+  if(await act('adjustLand',{index:Number(lands.value),team:owner.value===''?null:Number(owner.value)}))scoreEditor.close();
+  save.disabled=false;
+ };
+ scoreEditor.showModal();
+ stopTimers();
 }
 function victory(){
  const winner=state.countries[state.winner],best=state.bestPlayer;
@@ -433,7 +493,7 @@ function exhausted(){
 function render(){
  stopTimers();
  menuButton.hidden=false;
- skipButton.hidden=true;
+ skipButton.hidden=adjustButton.hidden=true;
  const result=state.lastResult;
  if(result&&result.id!==shownResult&&result.until>now()){
   shownResult=result.id;
@@ -446,7 +506,6 @@ function render(){
   case 'choose': case 'doubleChoose': case 'sideChoose': mapTurn();break;
   case 'countdown': countdown();break;
   case 'question': case 'steal': normalQuestion();break;
-  case 'answerReview': answerReview();break;
   case 'duel': duel();break;
   case 'sideIntro': sideIntro();break;
   case 'sideMission': sideMission();break;
@@ -457,14 +516,19 @@ function render(){
   case 'questionsExhausted': exhausted();break;
  }
  skipButton.hidden=!state.canSkip;
+ adjustButton.hidden=!state.canAdjust;
 }
 menuButton.onclick=()=>{
  if(busy)return;
- if(state&&state.phase!=='finished'&&!confirm('الرجوع للقائمة ينهي جلستك في هذه المباراة. ترجع؟'))return;
  home();
 };
 skipButton.onclick=()=>{
  if(!busy&&state?.canSkip&&confirm('تتخطى هذا الدور بدون احتساب أرض؟'))void act('skipTurn');
 };
+adjustButton.onclick=openScoreEditor;
+scoreEditor.querySelector('#closeScore').onclick=()=>scoreEditor.close();
+scoreEditor.addEventListener('close',()=>{if(state)render()});
 bindSound(document.querySelector('#soundToggle'));
 home();
+const saved=savedMatch();
+if(saved)resume(saved);

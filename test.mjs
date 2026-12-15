@@ -3,7 +3,8 @@ import {once} from 'node:events';
 import {QUESTIONS} from './questions.mjs';
 import {SIDE_MISSIONS} from './side-missions.mjs';
 import {correctAnswer,normalize} from './answers.mjs';
-import {adjacent,applyAction,createMatch,publicState} from './game.mjs';
+import {adjacent,advanceSideTime,applyAction,createMatch,publicState} from './game.mjs';
+import {loadMatch,saveMatch} from './match-save.mjs';
 import {createServer} from './server.mjs';
 
 assert.equal(QUESTIONS.length,240);
@@ -71,20 +72,17 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
   reject(()=>run('start',{},5999),/العد التمهيدي/);
   run('start',{},6000);
   assert.equal(game.phase,'question');
-  assert.equal(game.endsAt,36000);
+  assert.equal(game.endsAt,9000);
   assert.deepEqual(Object.keys(publicState(game).question),['text']);
   const originalAnswer=game.question.answer;
   run('submit',{text:'إجابة لا تطابق أي سؤال'},7000);
-  assert.equal(game.phase,'answerReview');
-  run('reviewAnswer',{decision:'wrong'},7000);
   assert.equal(game.lastResult.correct,false);
   if(count===2){
    assert.equal(game.phase,'steal');
-   assert.equal(game.endsAt,39000);
+   assert.equal(game.endsAt,12000);
    assert.equal(game.lastResult.answer,undefined);
    reject(()=>run('steal',{text:originalAnswer},8999),/انتقال السؤال/);
    run('steal',{text:'إجابة غير صحيحة'},10000);
-   run('reviewAnswer',{decision:'wrong'},10000);
   }
   assert.equal(game.phase,'choose');
   assert.equal(game.lastResult.answer,originalAnswer);
@@ -98,9 +96,7 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  const target=land();
  question();
  run('submit',{text:'خطأ'},6100);
- assert.equal(publicState(game).review.answer,undefined);
- assert.equal(publicState(game,6100,true).review.answer,game.question.answer);
- run('reviewAnswer',{decision:'wrong'},6100);
+ assert.equal(publicState(game).lastResult.answer,undefined);
  const receiver=game.stealTeam;
  run('steal',{text:game.question.answer},8200);
  assert.equal(game.lands[target].owner,receiver);
@@ -115,24 +111,23 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  question();
  game.question=QUESTIONS.find(q=>q.id==='is08');
  const stats=game.countries[game.turn].stats[game.player];
- reject(()=>run('endAnswerTime',{},35999),/اكتمال عداد/);
- reject(()=>run('submit',{},36000),/اكتب الإجابة/);
+ reject(()=>run('endAnswerTime',{},8999),/اكتمال عداد/);
+ reject(()=>run('submit',{},9000),/اكتب الإجابة/);
  assert.equal(publicState(game,40500).phase,'question');
  run('submit',{text:'صلاة الميت'},41000);
- assert.equal(game.phase,'answerReview');
+ assert.equal(game.phase,'choose');
  assert.equal(game.lands[target].owner,null);
  assert.equal(stats.correct,0);
- assert.equal(publicState(game).review.text,'صلاة الميت');
- assert.equal(publicState(game,41000,true).review.answer,'صلاة الجنازة');
- run('reviewAnswer',{decision:'edit'},42000);
- assert.equal(game.phase,'question');
- assert.equal(game.endsAt,36000);
- run('submit',{text:'صلاة على الميت'},43000);
- run('reviewAnswer',{decision:'correct'},64000);
+ assert.equal(publicState(game).lastResult.answer,'صلاة الجنازة');
+ assert.equal(publicState(game).lastLand,target);
+ const newOwner=(game.turn+1)%3;
+ run('adjustLand',{index:target,team:newOwner},45000);
+ assert.equal(game.lands[target].owner,newOwner);
+ run('adjustLand',{index:target,team:game.turn},46000);
  assert.equal(game.lands[target].owner,game.turn);
- assert.deepEqual(stats,{correct:1,totalMs:37000});
- assert.equal(publicState(game).review,null);
- reject(()=>run('reviewAnswer',{decision:'correct'},64001),/المرحلة الحالية/);
+ run('adjustLand',{index:target,team:null},47000);
+ assert.equal(game.lands[target].owner,null);
+ reject(()=>run('adjustLand',{index:target,team:3}),/اختر مملكة/);
 }
 {
  const {game,run,question,land}=match(2);
@@ -146,10 +141,7 @@ for(const [count,positions] of [[2,[14,10]],[3,[14,10,22]],[4,[14,10,2,22]]]){
  assert.equal(game.lands[target].owner,null);
  const receiver=game.stealTeam;
  reject(()=>run('endAnswerTime',{},game.endsAt-1),/اكتمال عداد/);
- run('steal',{text:'إجابة مختلفة'},game.endsAt+1000);
- assert.equal(game.phase,'answerReview');
- assert.equal(publicState(game).review.team,receiver);
- run('reviewAnswer',{decision:'correct'},game.endsAt+2000);
+ run('steal',{text:game.question.answer},game.endsAt+1000);
  assert.equal(game.lands[target].owner,receiver);
  assert(game.countries.flatMap(country=>country.stats).every(stats=>stats.correct===0));
 }
@@ -244,7 +236,7 @@ for(const outcome of ['attack','defend','nobody','timeout']){
  run('confirmPlayer');
  run('start',{},6000);
  assert.equal(game.phase,'duel');
- assert.equal(game.endsAt,26000);
+ assert.equal(game.endsAt,9000);
  assert(!publicState(game).question.answer);
  reject(()=>run('duelResult',{team:attacker}),/اعرض الإجابة/);
  if(outcome==='timeout'){
@@ -266,31 +258,42 @@ for(const [interval,clue] of [[2,0],[3,1],[2,2],[0,null]]){
  for(let i=0;i<(interval||4)*3;i++){
   question();
   run('submit',{text:'إجابة خاطئة دائمًا'},8000);
-  run('reviewAnswer',{decision:'wrong'},8000);
  }
  assert.equal(game.round,interval||4);
  if(!interval){assert.equal(game.phase,'choose');continue}
  assert.equal(game.phase,'sideIntro');
  assert(game.sideMission.id.startsWith('sm-new-'));
  assert.equal(publicState(game).sideMission.hints.length,0);
- run('beginSideMission');
+ run('beginSideMission',{},9000);
+ assert.equal(game.sideUntil,14000);
+ assert(publicState(game).sideMission.type);
+ assert.equal(publicState(game).sideMission.hints.length,0);
+ reject(()=>run('sideGuess',{hint:0,team:0,text:game.sideMission.answer},13999),/غير متاح/);
+ run('syncSide',{},14000);
  assert.equal(publicState(game).sideMission.hints.length,1);
  assert(!publicState(game).sideMission.answer);
  for(let i=0;i<clue;i++){
-  reject(()=>run('nextSideHint'),/محاولات/);
-  run('sideGuess',{team:0,text:'إجابة لا تطابق التلميح'});
-  reject(()=>run('sideGuess',{team:0,text:'تكرار'}),/استخدمت/);
-  run('sidePass',{team:1});run('sidePass',{team:2});
-  run('nextSideHint');
+  run('sideGuess',{hint:i,team:0,text:'إجابة لا تطابق التلميح'},game.sideUntil-100);
+  reject(()=>run('sideGuess',{hint:i,team:0,text:'تكرار'},game.sideUntil-99),/استخدمت/);
+  run('sidePass',{hint:i,team:1},game.sideUntil-50);
+  assert.equal(publicState(game).sideMission.hints.length,i+1);
+  run('sideGuess',{hint:i,team:2,text:game.sideMission.answer},game.sideUntil);
   assert.equal(publicState(game).sideMission.hints.length,i+2);
+  assert.equal(game.sideAttempts.length,0);
  }
- run('sideGuess',{team:0,text:game.sideMission.answer});
+ run('sideGuess',{hint:clue,team:0,text:game.sideMission.answer},game.sideUntil-1);
  assert.equal(game.phase,'sideSuccess');
  assert.equal(game.sideReward,3-clue);
  run('collectSideReward');
  reject(()=>pick(game.lands.findIndex(l=>l.owner===1)),/محايدة/);
  game.lands.find(l=>l.owner===null).bonus='hint';
- for(let i=0;i<3-clue;i++)pick(game.lands.findIndex((l,j)=>l.owner===null&&!game.sidePicks.includes(j)));
+ for(let i=0;i<3-clue;i++){
+  const frontier=publicState(game).availableTargets;
+  const footprint=[...game.sidePicks,...game.lands.flatMap((land,index)=>land.owner===0?[index]:[])];
+  assert(frontier.every(cell=>footprint.some(index=>adjacent(index,cell))));
+  reject(()=>pick(game.lands.findIndex((l,j)=>l.owner===null&&!game.sidePicks.includes(j)&&!frontier.includes(j))),/محايدة/);
+  pick(frontier[0]);
+ }
  assert.equal(game.lands.filter(l=>l.owner===0).length,4-clue);
  assert.deepEqual(game.bonusMessages,[]);
  assert.equal(game.hint,null);
@@ -314,10 +317,12 @@ for(const [interval,clue] of [[2,0],[3,1],[2,2],[0,null]]){
  assert.equal(game.round,2);
  assert.equal(game.phase,'sideIntro');
  assert(!game.lands.some(l=>l.owner===defender));
- run('beginSideMission');
- run('sideGuess',{team:defender,text:game.sideMission.answer});
+ run('beginSideMission',{},game.mapUntil);
+ advanceSideTime(game,game.sideUntil);
+ run('sideGuess',{hint:0,team:defender,text:game.sideMission.answer},game.sideUntil-1);
  run('collectSideReward');
- for(let i=0;i<3;i++)pick(game.lands.findIndex((l,j)=>l.owner===null&&!game.sidePicks.includes(j)));
+ assert.equal(publicState(game).availableTargets.length,game.lands.filter(l=>l.owner===null).length);
+ for(let i=0;i<3;i++)pick(publicState(game).availableTargets[0]);
  assert.equal(game.lands.filter(l=>l.owner===defender).length,3);
  run('continue',{},game.mapUntil);
  assert.equal(game.turn,game.startingTeam);
@@ -346,6 +351,39 @@ for(const goal of ['ten','full']){
  assert.equal(game.phase,'finished');
  assert.equal(game.winner,turn);
  assert.equal(game.bestPlayer.correct,1);
+ run('adjustLand',{index:target,team:null},15000);
+ assert.equal(game.phase,'mapResult');
+ assert.equal(game.pendingWinner,null);
+ assert.equal(game.winner,null);
+ run('continue',{},20000);
+ assert.equal(game.phase,'choose');
+ assert.equal(game.lands[target].owner,null);
+}
+{
+ const {game,run,pick}=match(3);
+ Object.assign(game,{phase:'sideChoose',sideWinner:0,sideReward:2,sidePicks:[]});
+ game.lands.forEach((land,i)=>land.owner=i===0?0:i===1||i===5?1:null);
+ assert(publicState(game).availableTargets.includes(24));
+ pick(24);
+ assert.deepEqual(publicState(game).availableTargets,[19,23]);
+ reject(()=>pick(12),/محايدة/);
+ pick(23);
+ assert.equal(game.lands[24].owner,0);
+ assert.equal(game.lands[23].owner,0);
+}
+{
+ const {game,run,question}=match(3);
+ run('begin');
+ question();
+ const target=game.targets[0];
+ const correct=game.question.answer;
+ const reloaded=loadMatch(JSON.parse(JSON.stringify(saveMatch(game))),game.room);
+ assert.deepEqual(reloaded,game);
+ applyAction(reloaded,{action:'submit',text:correct},7000);
+ assert.equal(reloaded.lands[target].owner,game.turn);
+ const invalid=saveMatch(game);
+ invalid.phase='answerReview';
+ reject(()=>loadMatch(invalid,game.room),/نسخة المباراة/);
 }
 {
  const {game,run,question}=match(4,{sideInterval:2});
@@ -361,12 +399,10 @@ for(const goal of ['ten','full']){
   assert.equal(game.lastResult.correct,false);
   if(game.phase==='sideIntro'){
    missions.push(game.sideMission.id);
-   run('beginSideMission');
-   for(let hint=0;hint<3;hint++){
-    game.countries.forEach((_,team)=>run('sidePass',{team}));
-    run('nextSideHint');
-   }
+   run('beginSideMission',{},36000);
+   run('syncSide',{},36000+5000+3*30000);
    assert.equal(game.phase,'sideReveal');
+   assert(publicState(game).sideMission.answer);
    run('finishSideReveal');
   }
  }
@@ -381,12 +417,9 @@ for(const goal of ['ten','full']){
  const starting=game.turn;
  const owners=game.lands.map(land=>land.owner);
  question();
- run('submit',{text:'إجابة غير مطابقة'},7000);
- assert.equal(game.phase,'answerReview');
  run('skipTurn',{},8000);
  assert.equal(game.turn,(starting+1)%2);
  assert.equal(game.phase,'choose');
- assert.equal(publicState(game).review,null);
  assert.deepEqual(game.lands.map(land=>land.owner),owners);
  assert(game.countries.every(country=>country.stats.every(player=>player.correct===0)));
  for(let index=0;index<3;index++)run('skipTurn');
@@ -396,18 +429,38 @@ for(const goal of ['ten','full']){
 }
 
 const server=createServer().listen(0,'127.0.0.1');
+const restarted=createServer().listen(0,'127.0.0.1');
 await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
+const newOrigin='http://127.0.0.1:'+restarted.address().port;
 try{
  assert.equal((await fetch(origin+'/')).status,200);
  assert.equal((await fetch(origin+'/display.html')).status,200);
  assert.equal((await fetch(origin+'/questions-new.mjs')).status,404);
  const create=await fetch(origin+'/api/create',{method:'POST',body:JSON.stringify({countries:groups.slice(0,2)})});
  assert.equal(create.status,200);
- const {room,token}=await create.json();
+ const {room,token,state:initial}=await create.json();
  const url=origin+'/api/'+room+'/action';
+ const statePath='/api/'+room+'/state',restorePath='/api/'+room+'/restore';
+ const post=(endpoint,body,hostToken=token)=>fetch(endpoint,{method:'POST',headers:{'x-host-token':hostToken},body:JSON.stringify(body)});
  assert.equal((await fetch(url,{method:'POST',body:'{"action":"begin"}'})).status,403);
- assert.equal((await fetch(url,{method:'POST',headers:{'x-host-token':token},body:'{"action":"begin"}'})).status,200);
-}finally{await new Promise(resolve=>server.close(resolve))}
+ const began=await (await post(url,{action:'begin'})).json();
+ const index=began.availableTargets.find(i=>began.lands[i].owner===null);
+ const adjusted=await (await post(url,{action:'adjustLand',index,team:began.turn})).json();
+ assert.equal(adjusted.lands[index].owner,began.turn);
+ const current=await (await post(origin+restorePath,{save:initial.save})).json();
+ assert.equal(current.lands[index].owner,began.turn);
+ assert.equal((await fetch(newOrigin+statePath)).status,404);
+ assert.equal((await post(newOrigin+restorePath,{save:adjusted.save},'invalid')).status,403);
+ assert.equal((await post(newOrigin+restorePath,{save:{phase:'choose'}})).status,422);
+ const restored=await (await post(newOrigin+restorePath,{save:adjusted.save})).json();
+ assert.equal(restored.room,room);
+ assert.equal(restored.lands[index].owner,began.turn);
+ assert.equal(restored.phase,'choose');
+ assert.deepEqual(restored.save,adjusted.save);
+ const displayState=await (await fetch(newOrigin+statePath)).json();
+ assert.equal(displayState.lands[index].owner,began.turn);
+ assert(!('save' in displayState));
+}finally{await Promise.all([server,restarted].map(instance=>new Promise(resolve=>instance.close(resolve))))}
 
 console.log('نجحت اختبارات 240 سؤالًا، 54 مهمة، مواقع البداية، القرعة والأدوار، المؤقتات، المساعدات، والهجوم، والفوز.');

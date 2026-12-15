@@ -1,9 +1,10 @@
 import http from 'node:http';
-import {randomBytes,randomUUID} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {extname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createMatch,applyAction,publicState,GameRuleError} from './game.mjs';
+import {createMatch,applyAction,advanceSideTime,publicState,GameRuleError} from './game.mjs';
+import {loadMatch,saveMatch} from './match-save.mjs';
 
 const publicFiles=new Set([
  'index.html','display.html','app.js','display.js','ui.js','sound.js',
@@ -16,6 +17,7 @@ const json=(res,status,data)=>{
  res.end(JSON.stringify(data));
 };
 async function readBody(req){
+ req.setEncoding('utf8');
  let raw='';
  for await(const chunk of req){
   raw+=chunk;
@@ -28,6 +30,9 @@ async function readBody(req){
  }catch{throw new GameRuleError('تعذر قراءة الطلب')}
 }
 
+const roomCode=token=>createHash('sha256').update(token).digest('hex').slice(0,24).toUpperCase();
+const judgeState=(game,now=Date.now())=>({...publicState(game,now),save:saveMatch(game)});
+
 export function createServer(){
  const rooms=new Map();
  return http.createServer(async(req,res)=>{
@@ -35,23 +40,44 @@ export function createServer(){
    const url=new URL(req.url,'http://localhost');
    if(req.method==='POST'&&url.pathname==='/api/create'){
     const body=await readBody(req);
-    let room;
-    do{room=randomBytes(4).toString('hex').toUpperCase()}while(rooms.has(room));
-    const token=randomUUID();
+    const token=randomBytes(32).toString('hex');
+    const room=roomCode(token);
     const game=createMatch(body,room);
     rooms.set(room,{token,game});
-    return json(res,200,{room,token,state:publicState(game)});
+    return json(res,200,{room,token,state:judgeState(game)});
+   }
+   const restore=url.pathname.match(/^\/api\/([A-F0-9]{24})\/restore$/);
+   if(req.method==='POST'&&restore){
+    const [,room]=restore;
+    const token=req.headers['x-host-token'];
+    if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token)||roomCode(token)!==room){
+     return json(res,403,{error:'استعادة المباراة متاحة للحكم'});
+    }
+    const body=await readBody(req);
+    let record=rooms.get(room);
+    if(record&&record.token!==token)return json(res,403,{error:'استعادة المباراة متاحة للحكم'});
+    if(!record){
+     record={token,game:loadMatch(body.save,room)};
+     rooms.set(room,record);
+    }
+    const now=Date.now();
+    advanceSideTime(record.game,now);
+    return json(res,200,judgeState(record.game,now));
    }
    const parts=url.pathname.match(/^\/api\/([A-Z0-9]+)\/(state|action)$/);
    if(parts){
     const [,room,route]=parts;
     const record=rooms.get(room);
     if(!record)return json(res,404,{error:'الغرفة غير موجودة'});
-    if(req.method==='GET'&&route==='state')return json(res,200,publicState(record.game,Date.now(),req.headers['x-host-token']===record.token));
+    if(req.method==='GET'&&route==='state'){
+     const now=Date.now();
+     advanceSideTime(record.game,now);
+     return json(res,200,publicState(record.game,now));
+    }
     if(req.method==='POST'&&route==='action'){
      if(req.headers['x-host-token']!==record.token)return json(res,403,{error:'التحكم متاح للحكم'});
      applyAction(record.game,await readBody(req));
-     return json(res,200,publicState(record.game,Date.now(),true));
+     return json(res,200,judgeState(record.game));
     }
     return json(res,405,{error:'طريقة الطلب غير متاحة'});
    }
