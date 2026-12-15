@@ -11,7 +11,9 @@ const startCells={2:[14,10],3:[14,10,22],4:[14,10,2,22]};
 const helpNames={hint:'غششني',twoAnswers:'إجابتين',consult:'المشاورة',double:'دبلها'};
 const allowedBonuses=Object.keys(helpNames);
 const gridSize=25;
-const answerTime=3000;
+const questionLeadTime=3000;
+const answerTime=30_000;
+const duelTime=20_000;
 const sideLeadTime=5000;
 const sideHintTime=30_000;
 const eventDuration={correct:2000,wrong:3500,steal:2000,attackFailed:3200};
@@ -159,7 +161,7 @@ function prepareQuestion(g){
 }
 function countdown(g,now){
  g.phase='countdown';
- g.endsAt=now+5000;
+ g.endsAt=now+questionLeadTime;
  g.note=g.attack?`استعدوا لمواجهة ${g.countries[g.defender].name}`:'تم اختيار الأرض واللاعب';
 }
 function beginQuestion(g,now){
@@ -174,7 +176,7 @@ function beginQuestion(g,now){
  g.nextQuestion=null;
  g.phase=g.attack?'duel':'question';
  g.startedAt=now;
- g.endsAt=now+answerTime;
+ g.endsAt=now+(g.attack?duelTime:answerTime);
  g.note=g.attack?'يستمع الحكم للإجابات ويحدد المملكة الأسرع':g.consulting?'المشاورة مسموحة لهذا السؤال.':'يسجّل الحكم إجابة اللاعب.';
 }
 

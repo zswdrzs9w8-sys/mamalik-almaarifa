@@ -18,7 +18,7 @@ const slides=[
  ['هدف المباراة','تتنافس مملكتان إلى أربع ممالك على خريطة من 25 أرضًا. تبدأ كل مملكة بأرض واحدة.'],
  ['قرعة البداية','تحدد القرعة المملكة التي تبدأ. تُحسب جولة كاملة بعد أن يمر الدور على الممالك كلها.'],
  ['الخريطة والتوسع','اختر أرضًا محايدة ملاصقة لإحدى أراضيك. تظهر أراضي كل مملكة بلونها. إذا فقدت المملكة جميع أراضيها، تنتظر فرصة الاستعادة في المهمة الجانبية.'],
- ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 5 ثوانٍ ويستمر عداد الإجابة 3 ثوانٍ. عند صفر، يقدر الحكم يسجّل الإجابة أو يضغط «انتهى الوقت».'],
+ ['الأرض ثم اللاعب','اختر الأرض. إذا كانت مملكتك تضم أكثر من لاعب، انتظر توقف السحب واضغط «التالي». يبدأ السؤال بعد 3 ثوانٍ ويستمر عداد الإجابة 30 ثانية. عند صفر، يقدر الحكم يسجّل الإجابة أو يضغط «انتهى الوقت».'],
  ['مزايا الأراضي','تتفعّل الميزة فور اكتشافها في الأرض. «غششني» تكشف أول حرف، و«إجابتين» تفتح خانة ثانية، و«المشاورة» تسمح بالنقاش في سؤال الدور.'],
  ['دبلها','عند اكتشاف «دبلها»، اختاروا فورًا أرضًا محايدة ملاصقة للأولى. الإجابة الصحيحة تمنحكم الأرضين.'],
  ['مهاجمة الخصم','لا تستولي بالسؤال العادي على أرض الخصم. اختر أرضًا ملاصقة لتبدأ مواجهة أسرع إجابة. يعرض الحكم الإجابة ويحدد من أجاب أولًا بصورة صحيحة.'],
@@ -80,11 +80,14 @@ function slideVisual(i){
 function showSlide(){
  menuButton.hidden=false;
  const [title,body]=slides[slide];
+ const lastSlide=slide===slides.length-1;
  A.innerHTML=`<section class="panel glass slides"><div><span>${slide+1} / ${slides.length}</span><h1>${title}</h1><p>${body}</p>${slideVisual(slide)}
   <div class="slide-controls">${slide?'<button class="secondary" id="back">السابق</button>':''}
-  <button class="primary" id="next">${slide===slides.length-1?'ابدأ اللعبة':'التالي'}</button></div></div></section>`;
- qs('#next').onclick=()=>slide===slides.length-1?setup():(slide++,showSlide());
+  <button class="primary" id="next">${lastSlide?'ابدأ اللعبة':'التالي'}</button>
+  ${lastSlide?'':'<button class="secondary" id="skipGuide" type="button">تخطي الشرح</button>'}</div></div></section>`;
+ qs('#next').onclick=()=>lastSlide?setup():(slide++,showSlide());
  if(qs('#back'))qs('#back').onclick=()=>{slide--;showSlide()};
+ if(!lastSlide)qs('#skipGuide').onclick=setup;
 }
 function kingdomCard(i){
  return `<section class="country-setup" data-kingdom="${i}" style="--team-color:${colors[i][0]}">
@@ -325,7 +328,7 @@ function mapTurn(){
  window.scrollTo(0,0);
 }
 function countdown(){
- A.innerHTML=`<section class="result-screen countdown-screen"><div><p>${esc(state.note)}</p><h1 class="countdown-five" id="timer">5</h1><h2>سيبدأ السؤال</h2>${bonuses()}</div></section>`;
+ A.innerHTML=`<section class="result-screen countdown-screen"><div><p>${esc(state.note)}</p><h1 class="countdown-five" id="timer"></h1><h2>سيبدأ السؤال</h2>${bonuses()}</div></section>`;
  clock(state.endsAt,()=>{playSound('go');timedAction('start')});
 }
 function answerResult(result){
@@ -351,7 +354,7 @@ function normalQuestion(){
  A.innerHTML=`<section class="panel">${kingdomHeader(state)}<section class="control glass quiz-panel" style="--turn:${team.color}">
   <div class="question-team"><span class="nation-swatch" style="--nation:${team.color}" aria-hidden="true"></span> ${esc(team.name)}</div>
   <h2>${steal?'فرصة الإجابة بعد المشاورة':esc(team.players[state.player])}</h2>
-  <div class="question-timer" id="timer" aria-label="ثواني الإجابة المتبقية">3</div>
+  <div class="question-timer" id="timer" aria-label="ثواني الإجابة المتبقية"></div>
   <p class="question">${esc(state.question.text)}</p>
   ${state.hint?`<p class="answer-hint">أول حرف <b>${esc(state.hint)}</b></p>`:''}
   <form class="answerbox"><input id="typed" maxlength="120" aria-label="الإجابة الأولى" placeholder="اكتب الإجابة" autocomplete="off">
@@ -376,7 +379,7 @@ function duel(){
  const sides=[state.turn,state.defender];
  A.innerHTML=`<section class="panel duel-page">${kingdomHeader(state)}<section class="control glass quiz-panel">
   <h1>⚔ مواجهة أسرع إجابة</h1><div class="duel-preview">${sides.map((id,i)=>`<span class="duel-team" style="--turn:${state.countries[id].color}"><small>${i?'المدافعة':'المهاجمة'}</small>${esc(state.countries[id].name)}</span>`).join('')}</div>
-  <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':'3'}</div><p class="question">${esc(state.question.text)}</p>
+  <div class="question-timer" id="timer" aria-label="ثواني المواجهة">${shown?'—':''}</div><p class="question">${esc(state.question.text)}</p>
   ${shown?`<div class="correct-reveal">الإجابة الصحيحة <b>${esc(state.question.answer)}</b></div><h2>من أجاب بشكل صحيح أولًا؟</h2>
    <div class="duel-buttons">${sides.map(id=>`<button data-team="${id}" style="--turn:${state.countries[id].color}">${esc(state.countries[id].name)}</button>`).join('')}
    <button class="secondary" id="nobody">لم يجب أحد</button></div>`:`<div><button class="primary" id="showAnswer">عرض الإجابة</button></div>${endTimeControl}`}
